@@ -93,6 +93,38 @@ local applyTracking, restoreTracking
 local placeMinimap, layoutMover, hideMover
 local reanchoring = false     -- guards the button SetPoint hook against its own corrections
 local reloadNudged = false    -- the "reload to get your skin back" note is a once-per-session thing
+local lastParkSig             -- debug: only speak when the park tally changes
+local placementWarned = false -- "something else is holding your minimap", also once
+
+-- ---------------------------------------------------------------------------
+-- THE REAL SETTERS, UNDERNEATH EVERYBODY'S HOOKS.
+--
+-- hooksecurefunc installs its wrapper as a field ON THE OBJECT, shadowing the
+-- widget metatable. So a call through the metatable reaches the actual setter and
+-- no hook runs at all.
+--
+-- We need that for one specific, honest reason. SexyMap, once you have ever dragged
+-- your minimap, hooks SetPoint and puts the map straight back to its own saved spot
+-- on every call -- deliberately, with a comment saying so. Our placement succeeds
+-- and is undone inside the same call, and the HUD lands on top of the corner. No
+-- amount of retrying wins that: it is a hook whose entire job is to go last.
+--
+-- This is not a trick we invented and it is not sharp practice. It is the same
+-- table SexyMap itself caches (`mod.frame`) for the same reason -- their own
+-- repositioning would otherwise trigger their own hook forever.
+--
+-- SCOPE IT NARROWLY. We use this ONLY to place the Minimap while the HUD is up, and
+-- only because a player who has turned the HUD on with a suite installed has
+-- already said which they want. Everything else still goes through the normal path,
+-- where other addons get to see it and react -- their hooks are not ours to
+-- silence in general.
+-- ---------------------------------------------------------------------------
+local RAW = (function()
+    if not Minimap then return nil end
+    local mt = getmetatable(Minimap)
+    local idx = mt and mt.__index
+    return type(idx) == "table" and idx or nil
+end)()
 
 -- Blizzard's round mask. There is no GetMaskTexture, so the only way to put the
 -- shape back is to know its name.
@@ -469,7 +501,7 @@ end
 --
 -- The angle survives for LibDBIcon only, and only while parked -- see adopt().
 -- ---------------------------------------------------------------------------
-local atan2, cos, sin, rad = math.atan2, math.cos, math.sin, math.rad
+local atan2, cos, sin, rad, abs = math.atan2, math.cos, math.sin, math.rad, math.abs
 
 -- Blizzard's own minimap buttons ride along too, and they're NOT direct children
 -- of Minimap -- the expansion "gem" is under MinimapBackdrop, the queue eye and the
@@ -616,7 +648,14 @@ local function adopt(btn)
 
         -- A Minimap child with no anchors at all has nothing to replay, so give it
         -- the orbit treatment rather than dropping it on the tray's centre.
-        if #moved[btn].points == 0 and not moved[btn].angle then
+        --
+        -- BUTTONS ONLY. "Put it on the ring" is a sentence about a LibDBIcon icon; a
+        -- suite's border or zone text has no business orbiting anything, and now
+        -- that frames are parked too this fallback would fling one out to 225
+        -- degrees and leave it there. An anchorless frame is left centred on the
+        -- tray, which is where a border wants to be anyway.
+        local isButton = btn.GetObjectType and btn:GetObjectType() == "Button"
+        if isButton and #moved[btn].points == 0 and not moved[btn].angle then
             moved[btn].angle = rad(225)
         end
     end
@@ -649,17 +688,112 @@ local function adopt(btn)
     end
 end
 
+-- ---------------------------------------------------------------------------
+-- WHAT MUST NOT BE PARKED, EVER.
+--
+-- The rule below adopts frames as well as buttons, and that widens the net over
+-- something it must never catch: WORLD-POSITION PINS. HereBeDragons and GatherMate2
+-- both draw their pins as children of the Minimap, positioned every frame from the
+-- player's coordinates and the map's radius. Those belong on the map that is showing
+-- the world -- which, while the HUD is up, is the one in the middle of the screen.
+-- Park one on the tray and it stops meaning anything: a herb pin sitting in the
+-- corner, at an offset computed for a map that isn't there.
+--
+-- GatherMate2 in particular is an addon Eyes Up READS (see Seed.lua), so breaking its
+-- display to improve our own layout would be a poor trade.
+--
+-- This carve-out is the one piece of thinking taken from reading FarmHud, which
+-- keeps a list for the same reason. The list is ours and the mechanism below is
+-- nothing like theirs -- they lie to the minimap about its own size and scope the
+-- lie to hover and drag; we don't lie to anyone, we just move what we own and put it
+-- back. (FarmHud is GPL-3.0 and this addon is not, so nothing of theirs could be
+-- used even if it fitted.)
+-- ---------------------------------------------------------------------------
+-- ASK WHAT A THING IS, DON'T GUESS FROM ITS NAME.
+--
+-- The first draft of this matched on "GatherMate", "HandyNotes" and "Pin$". A name
+-- list ages badly -- MINIMAP_SUITES at the top of this file already says so and uses
+-- two signals for the same reason -- and that one was worse than most: GetDebugName
+-- returns a whole frame path, so "Pin$" almost never matched anything, and the
+-- entries that DID work only worked because those two addons happen to name their
+-- pins today.
+--
+-- HereBeDragons-Pins keys its register BY THE PIN FRAME ITSELF
+-- (`minimapPins[icon] = t`), so one table lookup positively identifies a
+-- world-position pin, whoever made it. HandyNotes hands every pin to it
+-- (`AddMinimapIconMap`), which is why HandyNotes needs no mention here at all --
+-- and neither will the next framework built on the same library.
+local function hbdPins()
+    if _G.HBDPins then return _G.HBDPins end
+    local LibStub = _G.LibStub
+    if not LibStub then return nil end
+    local ok, lib = pcall(LibStub, "HereBeDragons-Pins-2.0", true)   -- true = don't error
+    return ok and lib or nil
+end
+
+local function isWorldPin(obj)
+    local pins = hbdPins()
+    return (pins and pins.minimapPins and pins.minimapPins[obj]) and true or false
+end
+
+local function neverPark(obj)
+    if not obj then return true end
+
+    -- Ours. The tray, the mover and anything else we put on screen.
+    local name = obj.GetName and obj:GetName()
+    if name and name:find("^EyesUp") then return true end
+
+    -- Lines have no meaningful anchor to re-home; skip rather than guess.
+    if obj.GetObjectType and obj:GetObjectType() == "Line" then return true end
+
+    -- A pin that means "this is over THERE in the world" belongs on the map that is
+    -- showing the world. While the HUD is up that's the one in the middle of the
+    -- screen, not the tray -- park one and its offset is being computed against a
+    -- map it is no longer attached to, so it sits on the corner ring meaning nothing
+    -- while its owner keeps recomputing it. This is not a new hazard: HandyNotes
+    -- makes its pins as BUTTONS parented to the Minimap, so every version of this
+    -- addon that has shipped a HUD has been parking them.
+    if isWorldPin(obj) then return true end
+
+    return false
+end
 function Hud.ParkButtons()
     if not (active and tray and NS.db and NS.db.hudKeepCorner ~= false) then return end
 
     -- Addon buttons: LibDBIcon parents them straight to Minimap.
+    --
+    -- BUTTONS ONLY, and that is a decision rather than an oversight. Parking plain
+    -- FRAMES as well was built and removed: the idea was that a minimap suite's
+    -- border and zone text would stay in the corner instead of following the map,
+    -- and on the one suite it was ever tested against it parked exactly nothing.
+    -- SexyMap draws its border as TEXTURES on the Minimap, not frames, so the rule
+    -- could never have found them. What does reach that art is Corner.lua, which
+    -- rebuilds it from the recipe each texture carries -- a different mechanism, and
+    -- one grounded in their source rather than in a guess about it.
+    local nButtons, nPins = 0, 0
+
     for _, child in ipairs({ Minimap:GetChildren() }) do
-        if child:GetObjectType() == "Button" then adopt(child) end
+        if neverPark(child) then
+            if isWorldPin(child) then nPins = nPins + 1 end
+        elseif child.GetObjectType and child:GetObjectType() == "Button" then
+            adopt(child)
+            nButtons = nButtons + 1
+        end
     end
 
     -- ...and any Blizzard button hiding a level down, by name.
     for _, name in ipairs(BLIZZ_BUTTONS) do
         adopt(_G[name])
+    end
+
+    -- Only when it CHANGES, because this runs twice a second forever.
+    if NS.db.debug then
+        local sig = ("%d/%d"):format(nButtons, nPins)
+        if sig ~= lastParkSig then
+            lastParkSig = sig
+            NS.Printf("hud park: %d button(s) kept in the corner; "
+                .. "%d world pin(s) left on the map", nButtons, nPins)
+        end
     end
 end
 
@@ -708,9 +842,16 @@ local function hideLuaTextures(frame, depth)
                     -- Log the FIRST time we hide each, with its art, so we can see
                     -- exactly which POIs are Lua (caught here) and which aren't.
                     if NS.db and NS.db.debug then
-                        local art = (r.GetAtlas and r:GetAtlas())
-                                    or (r.GetTextureFilePath and select(1, pcall(r.GetTextureFilePath, r)))
-                                    or (r.GetTexture and r:GetTexture())
+                        -- select(1, pcall(f)) is pcall's SUCCESS FLAG, not the
+                        -- value -- so every texture without an atlas logged as
+                        -- "true" and the sweep looked like it was hiding nothing
+                        -- identifiable. The value is the second return.
+                        local art = r.GetAtlas and r:GetAtlas()
+                        if not art and r.GetTextureFilePath then
+                            local ok, path = pcall(r.GetTextureFilePath, r)
+                            if ok then art = path end
+                        end
+                        if not art and r.GetTexture then art = r:GetTexture() end
                         NS.Printf("  hud hid: %s", tostring(art))
                     end
                 end
@@ -866,14 +1007,20 @@ function Hud.Enable()
     if Minimap.SetFixedFrameStrata then pcall(Minimap.SetFixedFrameStrata, Minimap, false) end
     if Minimap.SetFixedFrameLevel then pcall(Minimap.SetFixedFrameLevel, Minimap, false) end
 
-    Minimap:SetParent(UIParent)
+    -- pcall for the same reason placeMinimap does: a UI suite hooks these, and its
+    -- hook erroring must not take the rest of Enable down with it. Our call still
+    -- lands -- a secure hook runs after the real setter -- so this only swallows
+    -- somebody else's failure, never our own change.
+    pcall(Minimap.SetParent, Minimap, UIParent)
     placeMinimap()
-    Minimap:SetFrameStrata("BACKGROUND")     -- behind everything; it's scenery, not UI
+    pcall(Minimap.SetFrameStrata, Minimap, "BACKGROUND")  -- scenery, not UI
     -- Room to slide a disc UNDER it. Frame levels can't go below zero, so if the
     -- minimap is sitting at the bottom of its strata there is nowhere to put the
     -- backdrop and it draws in front of the blips instead -- which looks exactly
     -- like the backdrop setting being broken. Snapshotted above, restored below.
-    if (Minimap:GetFrameLevel() or 0) < 2 then Minimap:SetFrameLevel(2) end
+    if (Minimap:GetFrameLevel() or 0) < 2 then
+        pcall(Minimap.SetFrameLevel, Minimap, 2)
+    end
     -- Mouse: off by default (a 400px zone that eats clicks in the middle of your
     -- screen is a nuisance while you're grabbing nodes), but the minimap's blip
     -- tooltips only work WITH the mouse on -- so it's a toggle. See ApplyLook.
@@ -1312,15 +1459,105 @@ function placeMinimap()
     local db = NS.db
     if not (db and Minimap) then return end
 
-    local size  = db.hudSize or 400
-    local scale = tonumber(db.hudBlipScale) or 1
-    if scale < 0.5 then scale = 0.5 elseif scale > 3 then scale = 3 end
+    local size = db.hudSize or 400
 
-    Minimap:SetScale(scale)
-    Minimap:SetSize(size / scale, size / scale)
-    Minimap:ClearAllPoints()
-    Minimap:SetPoint("CENTER", UIParent, "CENTER",
-        (db.hudX or 0) / scale, (db.hudY or 0) / scale)
+    -- AT THE DEFAULT WE HAVE NO OPINION ON SCALE, SO WE DON'T WRITE IT.
+    --
+    -- Scale is only ours to set when somebody has actually asked for a blip size.
+    -- Left as "write 1 every time", it does two bad things on a suite install and
+    -- neither is worth it for a value that changes nothing:
+    --
+    --   * It fights the suite. SexyMap sets the minimap's scale deliberately and
+    --     re-asserts it on any change, with a comment saying that if SexyMap is
+    --     installed then SexyMap's is the setting the player wants. Forcing 1 over
+    --     the top of that is us overruling a choice the player made elsewhere.
+    --   * It trips a bug in their re-assert hook, which calls SetPoint where it
+    --     means SetScale and hands it the scale as a point name:
+    --         Minimap:SetPoint(): Invalid region point 1.1
+    --     Theirs to fix, ours not to provoke.
+    --
+    -- So: adopt whatever scale the frame is already wearing and size the map against
+    -- it. The circle is the size asked for and the range is unchanged either way,
+    -- because everything below divides by whatever this ends up being.
+    local wanted = tonumber(db.hudBlipScale) or 1
+    if wanted < 0.5 then wanted = 0.5 elseif wanted > 3 then wanted = 3 end
+
+    local scale
+    if abs(wanted - 1) < 0.001 then
+        scale = Minimap:GetScale() or 1
+        if scale <= 0 then scale = 1 end
+    else
+        scale = wanted
+    end
+
+    -- SET NOTHING TWICE, AND LET NOTHING HERE THROW.
+    --
+    -- Every setter below can run somebody else's code. SexyMap hooks SetScale, and
+    -- its hook re-points the minimap -- so calling SetScale with the value it
+    -- already had fired a foreign hook for no reason and brought an error back up
+    -- through Enable:
+    --
+    --   Minimap:SetPoint(): Invalid region point 1.1
+    --   SexyMap.lua:567 -> [C] SetScale -> placeMinimap -> Hud.Enable
+    --
+    -- Two separate faults there and both are ours, whatever SexyMap is doing with
+    -- that argument. The first: at the default blip scale of 1 we were writing a
+    -- value the frame already held -- all cost, no purpose, and only ever visible on
+    -- someone else's machine. Compare before setting.
+    --
+    -- The second is worse. That error unwound through Enable, so SetFrameStrata,
+    -- stripArt, startPatrol and the corner map never ran and the HUD came up
+    -- half-built. Anyone who hooks any minimap setter could decapitate us. While
+    -- we're driving a frame the whole ecosystem hooks, a foreign hook's error is an
+    -- event to survive, not a reason to stop.
+    if abs((Minimap:GetScale() or 1) - scale) > 0.001 then
+        pcall(Minimap.SetScale, Minimap, scale)
+    end
+
+    local want = size / scale
+    local w, h = Minimap:GetSize()
+    if abs((w or 0) - want) > 0.5 or abs((h or 0) - want) > 0.5 then
+        pcall(Minimap.SetSize, Minimap, want, want)
+    end
+
+    -- Through the metatable, under any hook that would undo it. See RAW at the top.
+    local wantX, wantY = (db.hudX or 0) / scale, (db.hudY or 0) / scale
+    local clearPoints = (RAW and RAW.ClearAllPoints) or Minimap.ClearAllPoints
+    local setPoint    = (RAW and RAW.SetPoint)       or Minimap.SetPoint
+    pcall(clearPoints, Minimap)
+    pcall(setPoint, Minimap, "CENTER", UIParent, "CENTER", wantX, wantY)
+
+    -- DID IT LAND? Read it back, because a setter returning is not the same as a
+    -- setter winning.
+    --
+    -- SexyMap hooks SetPoint and, once you have ever dragged your minimap, puts it
+    -- straight back to its own saved position -- by design, not by accident. So our
+    -- SetPoint succeeds, its hook runs in the same call, and the Minimap ends up in
+    -- the corner. The HUD is then sitting exactly where the tray is, two maps in one
+    -- spot, and nothing has errored. The player is left looking at a mess with no
+    -- idea which addon owes them an explanation.
+    --
+    -- One line, once a session. Being told "something else is holding your minimap"
+    -- is worth far more than working it out from the wreckage.
+    if not placementWarned then
+        local p, rel, rp, x, y = Minimap:GetPoint(1)
+        local landed = (p == "CENTER" and rel == UIParent and rp == "CENTER"
+                        and abs((x or 0) - wantX) < 1 and abs((y or 0) - wantY) < 1)
+        if not landed then
+            -- We already went in under the hooks, so this is no longer "a suite is
+            -- holding it" -- that case is handled. Reaching here means something is
+            -- moving the map on its own schedule, from a timer or an event, which no
+            -- placement call can outrun. Say what we actually know.
+            placementWarned = true
+            local owner = Hud.MinimapOwner()
+            NS.Printf("|cffff6666The HUD can't keep hold of your minimap.|r %s keeps "
+                .. "moving it back.", owner or "Another addon")
+            NS.Print("  Eyes Up places it under that addon's hooks already, so this is "
+                .. "something re-running on its own rather than reacting to us.")
+            NS.Print("  |cffffff00/eu compat on|r stands Eyes Up aside for it, or turn off "
+                .. "that addon's minimap position lock.")
+        end
+    end
 end
 
 -- ---------------------------------------------------------------------------

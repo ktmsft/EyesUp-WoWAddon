@@ -63,6 +63,7 @@ local origAddDataProvider       -- saved so nothing can re-add a pin behind our 
 -- definitions. This bit us twice in one sitting -- it is not a hypothetical.
 local borderTex, borderHolder
 local ensureBorder
+local collectSuiteBorder, paintSuiteBorder, hideSuiteBorder
 
 -- ---------------------------------------------------------------------------
 -- "ABOVE THE MAP" MEANS ABOVE ITS TILES, NOT ABOVE ITS FRAME.
@@ -675,10 +676,18 @@ function ensureBorder(tray)
         return
     end
 
-    local art = resolveBorderArt(tray:GetWidth())
-    if not art then
-        if borderHolder then borderHolder:Hide() end
-        return
+    -- YOUR SKIN FIRST. If a suite is dressing the minimap, wear that rather than
+    -- Blizzard's ring -- it's the look you chose, and putting the stock frame around
+    -- the corner of a skinned UI is worse than leaving it bare.
+    local recipes = collectSuiteBorder()
+
+    local art
+    if not recipes then
+        art = resolveBorderArt(tray:GetWidth())
+        if not art then
+            if borderHolder then borderHolder:Hide() end
+            return
+        end
     end
 
     -- IT NEEDS A FRAME OF ITS OWN, not a texture on the tray.
@@ -694,6 +703,23 @@ function ensureBorder(tray)
     end
     borderHolder:SetParent(tray)
     raiseAboveMap(borderHolder, 2)      -- 2, so the marker's 4 still wins over it
+
+    if recipes then
+        -- The suite's own art, rebuilt on our textures. The holder is the tray's
+        -- rect, because their nudges and sizes are written against the map itself
+        -- rather than against a ring drawn around it.
+        borderTex:Hide()
+        borderHolder:ClearAllPoints()
+        borderHolder:SetSize(tray:GetWidth(), tray:GetHeight())
+        borderHolder:SetPoint("CENTER", tray, "CENTER", 0, 0)
+        borderHolder:SetAlpha(db.cornerAlpha or 1)
+        borderHolder:Show()
+        paintSuiteBorder(tray, recipes)
+        return
+    end
+
+    hideSuiteBorder()
+    borderTex:Show()
 
     if art.atlas then
         -- SetAtlas and nothing else. No SetTexCoord after it, ever: the atlas has
@@ -711,6 +737,98 @@ function ensureBorder(tray)
     borderHolder:SetPoint("CENTER", tray, "CENTER", 0, 0)
     borderHolder:SetAlpha(db.cornerAlpha or 1)
     borderHolder:Show()
+end
+
+-- ===========================================================================
+-- WEARING THE SKIN YOU ALREADY CHOSE.
+--
+-- A minimap suite's border is the thing you picked it FOR, and turning the HUD on
+-- takes it away: SexyMap draws its border as textures on the Minimap, so the sweep
+-- that clears the map's furniture clears those too, and the corner is left bare.
+--
+-- We can't move them. A texture belongs to the frame that made it, the suite
+-- rebuilds its set whenever its own settings change, and reparenting somebody
+-- else's art is the kind of thing that ends in a bug report neither addon can
+-- explain. But we don't need to move them, because SexyMap writes the whole recipe
+-- onto each texture as it builds it:
+--
+--     tex.settings = t     -- texture, blendMode, r/g/b/a, hNudge/vNudge,
+--                          -- width, height, scale, drawLayer
+--
+-- So we read the recipe and paint our own copy around the tray. Their objects are
+-- never touched, ours are rebuilt from scratch on every sweep, and if they change
+-- skin we follow on the next tick without being told.
+--
+-- IT IS DUCK-TYPED, NOT NAME-MATCHED. Anything hanging a `settings` table with a
+-- `texture` in it off a minimap texture gets copied; anything else is ignored and
+-- the plain ring below is used instead. No addon is named, and a UI that has no
+-- such thing simply falls through.
+--
+-- Sizes come across as written. The suite sized them against the minimap, and the
+-- tray IS the minimap's old rect, so its numbers land correctly here -- which is
+-- the one piece of luck in this and worth knowing if it ever stops being true.
+-- ===========================================================================
+local suiteTex = {}          -- our copies, pooled and reused
+
+function collectSuiteBorder()
+    local found
+    local function look(f, depth)
+        if not f or depth > 2 or not f.GetRegions then return end
+        for _, r in ipairs({ f:GetRegions() }) do
+            if r.GetObjectType and r:GetObjectType() == "Texture" then
+                local s = rawget(r, "settings")
+                if type(s) == "table" and s.texture then
+                    found = found or {}
+                    found[#found + 1] = s
+                end
+            end
+        end
+        if f.GetChildren then
+            for _, c in ipairs({ f:GetChildren() }) do look(c, depth + 1) end
+        end
+    end
+    look(_G.Minimap, 0)
+    return found
+end
+
+-- Paint their recipe onto our own textures. Returns true if we drew anything, so
+-- the caller knows whether to bother with the plain ring.
+function paintSuiteBorder(tray, recipes)
+    if not (recipes and #recipes > 0) then return false end
+
+    -- Their art is sized against a stock ~140px map, so bring it to this tray --
+    -- then apply the player's Frame size on top. That slider governs the stock ring
+    -- too; it means the same thing on both paths ("how big is the frame"), so one
+    -- dial is right. Without this it silently did nothing whenever a suite was
+    -- dressing the map, which is worse than not having it.
+    local user  = tonumber(NS.db and NS.db.cornerBorderScale) or 1
+    local scale = ((tray:GetWidth() or 140) / 140) * user
+    for i, s in ipairs(recipes) do
+        local t = suiteTex[i]
+        if not t then
+            t = borderHolder:CreateTexture(nil, "ARTWORK")
+            suiteTex[i] = t
+        end
+        t:SetTexture(s.texture)
+        t:SetBlendMode(s.blendMode or "ADD")
+        t:SetVertexColor(s.r or 1, s.g or 1, s.b or 1, s.a or 1)
+        t:SetDrawLayer(s.drawLayer or "ARTWORK")
+        local w = (s.width  or 140) * (s.scale or 1) * scale
+        local h = (s.height or 140) * (s.scale or 1) * scale
+        t:SetSize(w, h)
+        t:ClearAllPoints()
+        t:SetPoint("CENTER", borderHolder, "CENTER",
+            (s.hNudge or 0) * scale, (s.vNudge or 0) * scale)
+        t:Show()
+    end
+
+    -- Anything left over from a richer skin than the current one.
+    for i = #recipes + 1, #suiteTex do suiteTex[i]:Hide() end
+    return true
+end
+
+function hideSuiteBorder()
+    for i = 1, #suiteTex do suiteTex[i]:Hide() end
 end
 
 -- What the frame is drawn at right now, so a slider can start its handle where the
@@ -754,6 +872,18 @@ function Corner.ArtReport()
     dump(_G.Minimap, "minimap", 0)
     if n == 0 then NS.Print("  |cffffcc00nothing -- the minimap's art is all engine-drawn here.|r") end
 
+    -- The suite path wins when it applies, so report it first or the atlas lines
+    -- below read as the answer when they aren't being used at all.
+    local recipes = collectSuiteBorder()
+    if recipes then
+        NS.Printf("|cff66ff66a minimap addon is dressing the map|r -- %d border texture(s) "
+            .. "found, rebuilt around the corner.", #recipes)
+        NS.Print("  |cff888888The stock ring isn't used at all while this is true, so "
+            .. "nothing below applies.|r")
+        return
+    end
+
+    NS.Print("no minimap addon border found; using the stock ring.")
     NS.Print("candidate atlases:")
     for _, cand in ipairs(BORDER_ATLASES) do
         NS.Printf("  %-28s %s", cand[1],

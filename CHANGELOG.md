@@ -9,7 +9,11 @@
 - **Step aside while I'm fighting** — the HUD drops when a fight starts and comes
   back when it ends. Off by default. The corner map stays.
 - **The corner map is framed** like your minimap, with sliders for the frame and for
-  how much of the corner the map fills.
+  how much of the corner the map fills. If you run a minimap addon that skins the
+  map — SexyMap and the like — the corner wears **its** border instead of the plain
+  one, so your UI still looks like your UI with the HUD up.
+- Fixed: HandyNotes pins were being dragged into the corner instead of staying on the
+  map, where they mean something.
 - **Corner map opacity**, so it can sit quietly behind the rest of your UI.
 - **`/eu` is eight commands now**, all of them the HUD: `on`, `off`, `size`, `move`,
   `lock`, `centre`, `blips`, `status`. Everything else lives under `/eu more`. The old

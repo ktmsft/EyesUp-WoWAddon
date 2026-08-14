@@ -829,9 +829,15 @@ local function buildHudPage()
             NS.db.cornerBorder = v
             if NS.Corner then NS.Corner.ApplyShape() end
         end))
+    -- This tickbox governs somebody else's artwork now, not just ours: with a
+    -- minimap addon installed, unticking takes ITS border away too. Unsaid, that
+    -- reads as Eyes Up having broken the skin.
+    noteR("Wears your minimap addon's border if you have one, the game's own if not. "
+        .. "Unticking leaves the corner bare either way.", 34)
+
     -- Starts wherever the art itself says, so the slider's handle is where the frame
     -- actually is rather than at some number we picked. See Corner.BorderScale.
-    placeR(makeSlider(R, "Frame size", 1, 1.6, 0.01,
+    placeR(makeSlider(R, "Frame size", 0.6, 1.6, 0.01,
         function()
             return NS.db.cornerBorderScale
                 or (NS.Corner and NS.Corner.BorderScale and NS.Corner.BorderScale()) or 1.09

@@ -1142,11 +1142,11 @@ SlashCmdList.EYESUP = function(msg)
         elseif arg:match("^border") then
             local v = tonumber(arg:match("^border%s+([%d%.]+)$"))
             if v then
-                NS.db.cornerBorderScale = math.max(1, math.min(2, v))
+                NS.db.cornerBorderScale = math.max(0.6, math.min(2, v))
                 if NS.Corner then NS.Corner.ApplyShape() end
                 NS.Printf("corner frame size: |cff66ff66%.2fx|r the map", NS.db.cornerBorderScale)
             else
-                NS.Print("usage: |cffffff00/eu border on|off|r  or  |cffffff00/eu border 1.0-2.0|r (how far it overhangs)")
+                NS.Print("usage: |cffffff00/eu border on|off|r  or  |cffffff00/eu border 0.6-2.0|r (how big the frame is)")
             end
 
         elseif arg == "shape round" or arg == "shape square" then
