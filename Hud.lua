@@ -1124,10 +1124,14 @@ function Hud.Disable()
     pcall(hideMover)
     if NS.Corner then NS.Corner.Disable() end   -- before the tray goes away
 
-    restoreArt()
-    restoreRing()
-    restoreRotation()
-    restoreTracking()
+    -- Guarded for the same reason as the block below. The ring is the likeliest to
+    -- throw: a 12.1 hotfix makes some MinimapCompassTexture methods error inside
+    -- instances, and a Disable that dies here leaves rotation on and tracking
+    -- borrowed.
+    pcall(restoreArt)
+    pcall(restoreRing)
+    pcall(restoreRotation)
+    pcall(restoreTracking)
 
     -- Their mouse setting, not a guess at it. Read it out before `saved` is dropped,
     -- and mind the Lua trap: `saved.mouse or true` is true when the stored value is
@@ -1453,6 +1457,11 @@ end
 local watcher = CreateFrame("Frame")
 watcher:RegisterEvent("CVAR_UPDATE")
 watcher:RegisterEvent("MINIMAP_UPDATE_ZOOM")
+-- Zoning. 12.1 resets the compass ring to Blizzard's art when you enter an instance
+-- with rotation on, and nothing promises that reset leaves it hidden. So re-apply on
+-- every transition, and the patrol re-asserts the ring as well in case the reset
+-- lands later than this does.
+watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
 watcher:SetScript("OnEvent", function()
     if not active then return end
     -- Next frame: let Blizzard finish whatever it was doing first.
@@ -1481,6 +1490,7 @@ function startPatrol()
         pcall(Hud.ParkButtons)
         pcall(setBlobAlpha, 0)        -- quest blobs redraw as objectives change
         pcall(applyTracking)          -- keep tracking pinned to gathering-only
+        pcall(applyRing)              -- 12.1 can reset the ring on zone-in
         local n = 0
         if NS.db.hudSweep ~= false then
             local ok, c = pcall(hideLuaTextures, Minimap, 0)  -- POIs appear as you move
