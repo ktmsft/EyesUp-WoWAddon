@@ -189,6 +189,27 @@ NS.GlyphSetRev = 264590787222635
 -- texture space, so a rectangular texture shears itself when it turns.
 NS.ArrowTexture = "Interface\\Minimap\\MinimapArrow"
 
+-- The same arrow, as the live minimap wears it from 12.1: brighter and better
+-- outlined than the legacy file, which still resolves but draws the old dim art.
+NS.ArrowAtlas = "UI-HUD-Minimap-Arrow-Player"
+
+-- Put the arrow art on a texture: the atlas if this client has it, the old file if
+-- not. GetAtlasInfo is the existence check -- it returns nil for a name the client
+-- has never heard of, which a bare file path can never tell you. Never SetTexCoord
+-- after this; SetAtlas owns the coords. Returns true if it got the atlas.
+function NS.SetArrowArt(tex)
+    local ok, info = false, nil
+    if C_Texture and C_Texture.GetAtlasInfo then
+        ok, info = pcall(C_Texture.GetAtlasInfo, NS.ArrowAtlas)
+    end
+    if ok and info then
+        tex:SetAtlas(NS.ArrowAtlas, false)
+        return true
+    end
+    tex:SetTexture(NS.ArrowTexture)
+    return false
+end
+
 -- The cue's border color when it isn't wearing the node's own (r, g, b, a).
 -- Near-black, so the icon keeps its edge against snow, sand, and the inside of
 -- a very bright cave.

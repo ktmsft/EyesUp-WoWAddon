@@ -331,34 +331,46 @@ local function hideAll()
     Cue.Hide()
 end
 
+-- LOOK 20 TIMES A SECOND, DRAW EVERY FRAME.
+--
+-- The looking is the expensive half -- every source, every node in range -- and
+-- twenty times a second is plenty for where things are. It is not plenty for
+-- which way YOU are pointing: turn the camera and an arrow redrawn at 20 fps
+-- visibly steps round. So between looks we keep the last answer, take a fresh
+-- facing (the one number that moves fast and costs nothing to read), and redraw.
+-- The fades and the pulse get each frame's own elapsed, since they now run every
+-- frame too.
 local function onUpdate(_, elapsed)
-    sinceUpdate = sinceUpdate + elapsed
-    if sinceUpdate < THROTTLE then return end
-    local step = sinceUpdate      -- the ACCUMULATED time, not this frame's sliver:
-    sinceUpdate = 0               -- the fades are per-second, and handing them a
-                                  -- raw 60fps delta runs them about 3x too slow.
-
     local db = NS.db
     if not db then return end     -- we can tick before ADDON_LOADED. Be patient.
 
     if not db.enabled then
-        hideAll()
+        hideAll()                 -- both return at once when already hidden
         return                    -- note: hide the ART, never the heartbeat
+    end
+
+    local result
+    sinceUpdate = sinceUpdate + elapsed
+    if sinceUpdate >= THROTTLE then
+        sinceUpdate = 0
+        result = Scan.Update()
+    else
+        result = Scan.result
+        if result.valid then result.facing = GetPlayerFacing() end  -- nil with the map open
     end
 
     -- Nil-safe on purpose: a saved-variables table from before `mode` existed
     -- must not resolve to "render nothing at all."
     local mode = db.mode or "cue"
-    local result = Scan.Update()
 
     if mode == "radar" or mode == "both" then
-        Overlay.Render(result, step)
+        Overlay.Render(result, elapsed)
     else
         Overlay.Hide()
     end
 
     if mode == "cue" or mode == "both" then
-        Cue.Render(result, step)
+        Cue.Render(result, elapsed)
     else
         Cue.Hide()
     end

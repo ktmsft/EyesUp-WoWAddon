@@ -723,12 +723,18 @@ end
 -- world-position pin, whoever made it. HandyNotes hands every pin to it
 -- (`AddMinimapIconMap`), which is why HandyNotes needs no mention here at all --
 -- and neither will the next framework built on the same library.
+-- Kept once found: the sweep asks this about every minimap child twice a second.
+-- Not kept while missing, since the library can load after us.
+local pinsLib
+
 local function hbdPins()
-    if _G.HBDPins then return _G.HBDPins end
+    if pinsLib then return pinsLib end
+    if _G.HBDPins then pinsLib = _G.HBDPins return pinsLib end
     local LibStub = _G.LibStub
     if not LibStub then return nil end
     local ok, lib = pcall(LibStub, "HereBeDragons-Pins-2.0", true)   -- true = don't error
-    return ok and lib or nil
+    if ok and lib then pinsLib = lib end
+    return pinsLib
 end
 
 local function isWorldPin(obj)
@@ -911,7 +917,11 @@ local function hideLuaTextures(frame, depth)
             -- (those aren't under the Minimap any more anyway -- belt and braces).
             -- POI pins (mailbox, vendor) are often Buttons, so we must NOT skip
             -- buttons wholesale or their icons slip through.
-            if not moved[c] then
+            --
+            -- World pins are skipped too (GatherMate, HandyNotes -- see neverPark).
+            -- They are left on the map on purpose, so hiding their art undoes that,
+            -- and with a zone's worth of them this walk was mostly them.
+            if not moved[c] and not isWorldPin(c) then
                 n = n + hideLuaTextures(c, depth + 1)
             end
         end
@@ -1209,31 +1219,36 @@ end
 -- Unrotated, a HUD is a compass rose you have to mentally rotate, which is exactly
 -- the work this addon exists to save you. So it's on by default here.
 --
--- It's the player's CVar, so we snapshot it and put it back.
+-- It's the player's CVar, so we snapshot it and put it back. The snapshot lives in
+-- saved variables -- see NS.Owed for why a local wasn't enough.
 -- ---------------------------------------------------------------------------
 local GetCVar = C_CVar and C_CVar.GetCVar or _G.GetCVar
 local SetCVar = C_CVar and C_CVar.SetCVar or _G.SetCVar
-
-local savedRotate = nil
 
 local function applyRotation()
     local db = NS.db
     if not SetCVar or not db then return end
 
     if db.hudRotate then
-        if savedRotate == nil then savedRotate = GetCVar("rotateMinimap") end
+        -- Only if nothing is owed already. An entry left from a session that never
+        -- got to put it back IS the original; reading the CVar now would read ours.
+        local owed = NS.Owed()
+        if owed and owed.rotateMinimap == nil then
+            owed.rotateMinimap = GetCVar("rotateMinimap")
+        end
         SetCVar("rotateMinimap", 1)
-    elseif savedRotate ~= nil then
-        SetCVar("rotateMinimap", savedRotate)
-        savedRotate = nil
+    else
+        restoreRotation()
     end
 end
 
-function restoreRotation()
-    if savedRotate ~= nil and SetCVar then
-        SetCVar("rotateMinimap", savedRotate)
-        savedRotate = nil
-    end
+-- keep: write it back but remember it anyway. Logout uses this, so that if the write
+-- doesn't stick the next session still knows the real value.
+function restoreRotation(keep)
+    local owed = NS.Owed()
+    if not (owed and owed.rotateMinimap ~= nil and SetCVar) then return end
+    SetCVar("rotateMinimap", owed.rotateMinimap)
+    if not keep then owed.rotateMinimap = nil end
 end
 
 -- ---------------------------------------------------------------------------
@@ -1333,8 +1348,6 @@ local function getTracking(i)
     return a, c, f
 end
 
-local savedTracking = nil
-
 function applyTracking()
     local db = NS.db
     if not (db and db.hudManageTracking and C_Minimap and C_Minimap.GetNumTrackingTypes) then
@@ -1344,15 +1357,18 @@ function applyTracking()
     local n = C_Minimap.GetNumTrackingTypes()
     if not n or n == 0 then return end
 
-    -- Snapshot once, so a re-ApplyLook mid-session doesn't record our OWN changes
-    -- as the "original" and lose the real state.
-    if not savedTracking then
-        savedTracking = {}
-        for i = 1, n do
-            local _, activeState = getTracking(i)
-            savedTracking[i] = activeState and true or false
-        end
-    end
+    -- WHAT IT WAS, keyed by what the type IS rather than where it sits in the list.
+    -- The list reorders when you learn or drop a profession, and a snapshot by
+    -- position then puts back the wrong entries.
+    --
+    -- Each type is recorded the first time we see it and never again, so a re-apply
+    -- mid-session can't record our OWN changes as the original -- and a type that
+    -- appears partway through (a profession learned with the HUD up) still gets
+    -- its real state noted before we touch it.
+    local owed = NS.Owed()
+    if not owed then return end
+    owed.tracking = owed.tracking or {}
+    local was = owed.tracking
 
     for i = 1, n do
         local name, activeState, spellID = getTracking(i)
@@ -1370,9 +1386,12 @@ function applyTracking()
         -- touch it. The cost of being wrong that way is some clutter on the HUD; the
         -- cost of being wrong the other way is the whole feature, silently.
         if name ~= nil or spellID ~= nil then
+            local key = spellID or name
+            local is = activeState and true or false
+            if was[key] == nil then was[key] = is end
             local cat = trackCategory(name, spellID)
-            local want = Hud.TrackWanted(spellID or name, cat)
-            if want ~= (activeState and true or false) then
+            local want = Hud.TrackWanted(key, cat)
+            if want ~= is then
                 C_Minimap.SetTracking(i, want)
             end
         end
@@ -1424,18 +1443,42 @@ function Hud.ListTracking()
     return out
 end
 
-function restoreTracking()
-    if not (savedTracking and C_Minimap and C_Minimap.SetTracking) then
-        savedTracking = nil
-        return
-    end
-    for i, was in pairs(savedTracking) do
-        local _, activeState = getTracking(i)
-        if (activeState and true or false) ~= was then
-            C_Minimap.SetTracking(i, was)
+-- keep: same meaning as restoreRotation's.
+function restoreTracking(keep)
+    local owed = NS.Owed()
+    local was = owed and owed.tracking
+    if not was then return end
+    if C_Minimap and C_Minimap.GetNumTrackingTypes and C_Minimap.SetTracking then
+        for i = 1, C_Minimap.GetNumTrackingTypes() or 0 do
+            local name, activeState, spellID = getTracking(i)
+            local key = spellID or name
+            local want = nil
+            if key ~= nil then want = was[key] end
+            if want ~= nil and want ~= (activeState and true or false) then
+                C_Minimap.SetTracking(i, want)
+            end
         end
     end
-    savedTracking = nil
+    if not keep then owed.tracking = nil end
+end
+
+-- ---------------------------------------------------------------------------
+-- Settling up with the player, outside the HUD's own on/off.
+--
+-- At logout: put rotation and tracking back, but keep the note. If the HUD comes
+-- straight back up next session it carries on from the real originals; if the
+-- writes didn't stick, nothing is lost.
+--
+-- At login, when the HUD didn't come up: pay off anything a previous session left
+-- owing, and forget it. That's what makes a crash, or a /reload mid-fight, or
+-- turning the HUD off while logged out, come out right.
+--
+-- Never in combat. What's owed stays owed and the next pass settles it.
+-- ---------------------------------------------------------------------------
+function Hud.RestoreOwed(keep)
+    if InCombatLockdown and InCombatLockdown() then return end
+    pcall(restoreRotation, keep)
+    pcall(restoreTracking, keep)
 end
 
 function restoreRing()
@@ -1462,8 +1505,17 @@ watcher:RegisterEvent("MINIMAP_UPDATE_ZOOM")
 -- every transition, and the patrol re-asserts the ring as well in case the reset
 -- lands later than this does.
 watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
-watcher:SetScript("OnEvent", function()
+watcher:SetScript("OnEvent", function(_, event, name)
     if not active then return end
+    -- CVAR_UPDATE fires for EVERY CVar anyone writes -- other addons, and our own
+    -- Detection slider through Live -- and a full ApplyLook for each, deferred to
+    -- the end of any fight, was all waste. Rotation is the one that makes
+    -- Blizzard re-show its furniture here. Both spellings: the payload has been
+    -- the CVar's name and, on older clients, its ROTATE_MINIMAP event name.
+    if event == "CVAR_UPDATE" then
+        local n = type(name) == "string" and name:lower():gsub("_", "") or ""
+        if n ~= "rotateminimap" then return end
+    end
     -- Next frame: let Blizzard finish whatever it was doing first.
     C_Timer.After(0, function()
         if active then Hud.ApplyLook() end
@@ -1481,7 +1533,9 @@ function startPatrol()
     if patrol then patrol:Show() return end
     patrol = CreateFrame("Frame")
     patrol:SetScript("OnUpdate", function(_, elapsed)
-        if not active then return end
+        -- Hidden for a fight, there is nothing on screen to keep tidy. The next
+        -- pass after the fight catches up on anything that drifted meanwhile.
+        if not active or Hud.IsCombatHidden() then return end
         sincePatrol = sincePatrol + elapsed
         if sincePatrol < 0.5 then return end
         sincePatrol = 0
@@ -1883,7 +1937,9 @@ function Hud.ApplyLook()
     end
 
     local zoom = db.hudZoom or 0
-    local maxZoom = Minimap.GetZoomLevels and Minimap:GetZoomLevels() or 5
+    -- GetZoomLevels is a COUNT; levels run 0 to count-1, as Blizzard's own zoom-in
+    -- button checks it.
+    local maxZoom = (Minimap.GetZoomLevels and Minimap:GetZoomLevels() or 6) - 1
     if zoom > maxZoom then zoom = maxZoom elseif zoom < 0 then zoom = 0 end
     Minimap:SetZoom(zoom)
 

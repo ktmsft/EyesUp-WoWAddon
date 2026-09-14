@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **The cue's arrow turns smoothly** with the camera, and wears the brighter minimap
+  arrow with an outline so it reads against snow and sky.
+- Your own minimap rotation, tracking and soft-target settings always come back when
+  Eyes Up lets go of them, even after a crash or a reload mid-fight. If an older
+  version ever left them changed, set them back once and they'll stay.
+- Node names show on Korean and Chinese clients.
+- Quieter at login, and lighter on your frame rate around treasures and map pins.
+- Fixed: the top notch of the HUD zoom slider did nothing.
+
 ## 1.3.1 — 2026-08-14
 
 - **Plays nicely with minimap addons.** Tested against SexyMap: the HUD can take the

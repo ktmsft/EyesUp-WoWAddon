@@ -76,7 +76,7 @@ local SetCVar = C_CVar and C_CVar.SetCVar or _G.SetCVar
 
 local CVARS = { "SoftTargetInteract", "SoftTargetInteractArc", "SoftTargetInteractRange" }
 
-local saved, held = {}, false
+local held = false
 
 -- These three are PROTECTED CVars: they steer what your Interact key grabs, so the
 -- client refuses to let an addon write them while you're in combat and shouts
@@ -102,7 +102,16 @@ function Live.Enable()
     if not (NS.db and NS.db.manageSoftTarget) then return end
     -- Snapshot first (reads are never blocked), but don't claim to be holding
     -- their settings until we've actually managed to change one.
-    for _, c in ipairs(CVARS) do saved[c] = GetCVar(c) end
+    --
+    -- Only if nothing is owed already: an entry left by a session that never got to
+    -- put it back (a crash, or a /reload mid-fight, where the writes are refused)
+    -- IS the original, and reading the CVars now would read ours. See NS.Owed.
+    local owed = NS.Owed()
+    if owed and not owed.softTarget then
+        local was = {}
+        for _, c in ipairs(CVARS) do was[c] = GetCVar(c) end
+        owed.softTarget = was
+    end
     if InCombatLockdown and InCombatLockdown() then deferred = true return end
 
     writeCVar("SoftTargetInteract", 3)    -- always on, not just for gamepads
@@ -137,12 +146,19 @@ function Live.SyncRange()
     writeCVar("SoftTargetInteractRange", want)
 end
 
-function Live.Restore()
-    if not (held and SetCVar) then return end
-    for _, c in ipairs(CVARS) do
-        if saved[c] ~= nil then writeCVar(c, saved[c]) end
-    end
+-- keep: write them back but remember them anyway, for logout -- the next session
+-- carries on from the real originals. Otherwise the note is dropped, but only once
+-- every write has landed; one refused in combat leaves it owed.
+function Live.Restore(keep)
     held = false
+    local owed = NS.Owed()
+    local was = owed and owed.softTarget
+    if not (was and SetCVar) then return end
+    local all = true
+    for _, c in ipairs(CVARS) do
+        if was[c] ~= nil and not writeCVar(c, was[c]) then all = false end
+    end
+    if all and not keep then owed.softTarget = nil end
 end
 
 -- Settling up. Anything we couldn't write mid-fight gets written now -- and if we
@@ -153,7 +169,13 @@ watcher:RegisterEvent("PLAYER_REGEN_ENABLED")
 watcher:SetScript("OnEvent", function()
     if not deferred then return end
     deferred = false
-    if held then Live.SyncRange() else Live.Enable() end
+    if held then
+        Live.SyncRange()
+    elseif NS.db and NS.db.manageSoftTarget then
+        Live.Enable()
+    else
+        Live.Restore()      -- switched off mid-fight: the put-back is what was refused
+    end
 end)
 
 -- Is soft targeting actually on, whoever turned it on? If this is false, mode

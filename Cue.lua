@@ -311,15 +311,33 @@ local function makeSlot()
     s.icon:Hide()
 
     s.arrow = frame:CreateTexture(nil, "OVERLAY")
-    s.arrow:SetTexture(NS.ArrowTexture)
+    NS.SetArrowArt(s.arrow)
     s.arrow:Hide()
+
+    -- A dark copy a touch bigger, underneath. The arrow floats over the 3D world,
+    -- and against snow or sky the bright art alone is easy to lose. Same trick as
+    -- the corner's "you are here" marker.
+    s.arrowShadow = frame:CreateTexture(nil, "OVERLAY", nil, -1)
+    NS.SetArrowArt(s.arrowShadow)
+    s.arrowShadow:SetVertexColor(0, 0, 0, 0.7)   -- after SetAtlas, which resets colour
+    s.arrowShadow:Hide()
 
     -- A little name tag above the icon, off unless db.cueShowName. Outlined, because
     -- it floats over the 3D world and plain text vanishes against bright terrain.
+    -- The client's own font, not a path: FRIZQT has no Korean or Chinese glyphs.
     s.name = frame:CreateFontString(nil, "OVERLAY")
-    s.name:SetFont("Fonts\\FRIZQT__.TTF", 12, "OUTLINE")
+    s.name:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
     s.name:SetTextColor(1, 1, 1)
     s.name:Hide()
+
+    -- Off the pixel grid. The icon swells as you close in and pulses when you're on
+    -- top of it; snapped, every size change lands on a whole pixel and the growth
+    -- visibly steps. These textures are always moving, so crispness at rest isn't
+    -- worth the judder.
+    for _, t in ipairs({ s.border, s.icon, s.arrow, s.arrowShadow }) do
+        if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(false) end
+        if t.SetTexelSnappingBias then t:SetTexelSnappingBias(0) end
+    end
 
     return s
 end
@@ -328,6 +346,7 @@ local function hideSlot(s)
     s.border:Hide()
     s.icon:Hide()
     s.arrow:Hide()
+    s.arrowShadow:Hide()
     if s.name then s.name:Hide() end
     s.node = nil
 end
@@ -479,6 +498,7 @@ local function renderSlot(s, entry, result, elapsed, main, offsetX)
 
     if close or not db.cueShowArrow or not result.facing then
         s.arrow:Hide()
+        s.arrowShadow:Hide()
     else
         -- Same convention as the radar: our Bearing() is clockwise-from-north and
         -- GetPlayerFacing() is counter-clockwise-from-north, so the two cancel
@@ -497,6 +517,12 @@ local function renderSlot(s, entry, result, elapsed, main, offsetX)
             offsetX + math.sin(relative) * r,       -- +x = right
             math.cos(relative) * r)                 -- +y = up = straight ahead
         s.arrow:Show()
+
+        s.arrowShadow:SetSize(asz + 4, asz + 4)
+        s.arrowShadow:SetRotation(-relative)        -- or it stops being a shadow
+        s.arrowShadow:ClearAllPoints()
+        s.arrowShadow:SetPoint("CENTER", s.arrow, "CENTER", 0, 0)
+        s.arrowShadow:Show()
     end
 end
 
@@ -511,6 +537,10 @@ function Cue.Render(result, elapsed)
     -- twitchiness this addon exists to avoid.
     local n = result.valid and result.topCount or 0
     local nearest = n > 0 and result.top[1] or nil
+
+    -- Nothing to say and already gone. This runs every frame, so don't re-hide
+    -- three hidden slots sixty times a second to confirm it.
+    if not nearest and not shown then return end
 
     if nearest then
         frame:Show()

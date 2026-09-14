@@ -34,7 +34,7 @@ local whatsNew
 -- whole HUD for a moment and bring it back when you leave.
 -- ---------------------------------------------------------------------------
 _G.BINDING_NAME_EYESUP_TOGGLE_HUD = "Toggle the heads-up display"
-_G.BINDING_NAME_EYESUP_TOGGLE_CUE = "Toggle the addon (eyes up / closed)"
+_G.BINDING_NAME_EYESUP_TOGGLE_CUE = "Toggle the cue"
 
 function _G.EyesUpToggleHUD()
     if NS.Hud then NS.Hud.Toggle() end
@@ -283,6 +283,25 @@ function NS.SettingsAreShared()
 end
 
 -- ---------------------------------------------------------------------------
+-- WHAT WE OWE THE PLAYER: their own settings, as they were before we touched them.
+--
+-- The HUD borrows rotateMinimap and the tracking list; the cue borrows the three
+-- soft-target CVars. The originals used to live in locals, which a logout, a
+-- /reload or a crash throws away -- and the next session then snapshotted OUR
+-- values as the originals, so switching Eyes Up off left the borrowed settings in
+-- place for good. Saved variables survive all three.
+--
+-- Always the per-character file, whichever store NS.db points at: tracking is a
+-- character's own, and it is the character whose session went wrong. An entry
+-- present here means "put this back"; it is cleared once we have.
+-- ---------------------------------------------------------------------------
+function NS.Owed()
+    if type(EyesUpDB) ~= "table" then return nil end
+    EyesUpDB.owed = EyesUpDB.owed or {}
+    return EyesUpDB.owed
+end
+
+-- ---------------------------------------------------------------------------
 -- RELOADING IS PROTECTED -- AND THIS DOES MORE THAN RELOAD.
 --
 -- C_UI.Reload is a protected call. Ask for it in combat and the client refuses:
@@ -352,6 +371,9 @@ function NS.SetSettingsShared(shared)
     local target = shared and EyesUpAccountDB or EyesUpDB
     deepCopy(NS.db, target)          -- carry everything (settings AND gathered data) across
     EyesUpDB.useAccount = shared     -- set AFTER the copy, so the copy can't stamp the wrong value
+    -- NS.Owed is only ever read from the per-character file. A copy in the shared
+    -- one is stale the moment it lands, and would be copied back over the real one.
+    if shared then EyesUpAccountDB.owed = nil end
 
     NS.Printf("settings are now |cffffff00%s|r. Reloading to apply...",
         shared and "shared across all your characters" or "per-character")
@@ -608,13 +630,17 @@ ev:SetScript("OnEvent", function(_, event, ...)
         end
 
     elseif event == "PLAYER_LOGOUT" then
-        NS.Live.Restore()                  -- put their CVars back
+        -- Put their settings back, but keep the notes: see NS.Owed.
+        NS.Live.Restore(true)
+        NS.Hud.RestoreOwed(true)
 
     elseif event == "PLAYER_LOGIN" then
         NS.Overlay.Create()
         NS.Cue.Create()
         applyLayouts()
         NS.Live.Enable()                   -- soft targeting on, or nothing is ever confirmed
+        -- Not managing it any more, but a past session may still owe the originals.
+        if not NS.db.manageSoftTarget then NS.Live.Restore() end
 
         -- The minimap isn't ours until Blizzard has finished arranging it, and it
         -- arranges it during PLAYER_LOGIN. Take it a moment later. Refresh (not
@@ -629,12 +655,14 @@ ev:SetScript("OnEvent", function(_, event, ...)
         C_Timer.After(0.5, function()
             NS.Hud.CheckMinimapCompat()
             if NS.db.hudEnabled then NS.Hud.Refresh() end
+            -- Stood down (off, in a city, in a dungeon): settle anything a crash or
+            -- a mid-fight /reload left owing. If it came up, it carries the debt on.
+            if not NS.Hud.IsActive() then NS.Hud.RestoreOwed() end
         end)
 
         NS.Scan.Start()                    -- the heartbeat; needs both renderers built
         NS.Options.Init()                  -- get listed in Settings before anyone looks
 
-        NS.Print("eyes up. |cffffff00/eu|r for options.")
         whatsNew()
         if NS.migrated then
             NS.Print("|cff88ff88Found your old NodeSight data and brought it along.|r")
@@ -651,9 +679,6 @@ ev:SetScript("OnEvent", function(_, event, ...)
                 .. "compatibility check that misread this game version and thought another "
                 .. "addon was running your minimap. Nothing was.|r "
                 .. "|cffffff00/eu off|r if you'd rather it stayed off.")
-        end
-        if NS.Seed.IsAvailable() then
-            NS.Print("|cff88ff88GatherMate2_Data found — the cue works in zones you've never farmed.|r")
         end
 
     elseif event == "ZONE_CHANGED_NEW_AREA" or event == "PLAYER_ENTERING_WORLD" then
@@ -950,11 +975,13 @@ SlashCmdList.EYESUP = function(msg)
             -- "/eu 400" and "/eu size 400" are the same thing.
             local v = tonumber(arg:match("^(%d+)$") or arg:match("^size%s+(%d+)$"))
             if v then
-                NS.db.hudSize = math.max(100, math.min(800, v))
+                -- Same range as the options slider, so neither can set a size the
+                -- other can't show.
+                NS.db.hudSize = math.max(150, math.min(600, v))
                 NS.Hud.ApplyLook()
                 NS.Printf("hud size: %d px", NS.db.hudSize)
             else
-                NS.Printf("usage: |cffffff00/eu size 100-800|r  (currently %d)", NS.db.hudSize or 400)
+                NS.Printf("usage: |cffffff00/eu size 150-600|r  (currently %d)", NS.db.hudSize or 400)
             end
 
         elseif arg == "unlock" or arg == "move" then

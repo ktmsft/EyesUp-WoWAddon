@@ -334,16 +334,9 @@ local function ensureMarker(tray)
         -- Verified before use, the same way the border art is: GetAtlasInfo returns
         -- nil for a name this client has never heard of, which is the existence
         -- check a bare file path can never get. No SetTexCoord after SetAtlas, ever.
-        local atlas = "UI-HUD-Minimap-Arrow-Player"
-        local ok = C_Texture and C_Texture.GetAtlasInfo
-                   and select(2, pcall(C_Texture.GetAtlasInfo, atlas))
-        if ok then
-            tex:SetAtlas(atlas, false)
-            shadow:SetAtlas(atlas, false)
-        else
-            tex:SetTexture(NS.ArrowTexture)
-            shadow:SetTexture(NS.ArrowTexture)
-        end
+        -- The cue and the radar share it: see NS.SetArrowArt.
+        NS.SetArrowArt(tex)
+        NS.SetArrowArt(shadow)
         shadow:SetVertexColor(0, 0, 0, 0.7)     -- re-assert: SetAtlas resets colour
     end
 
@@ -367,6 +360,14 @@ local function ensureMarker(tray)
     if marker.probe then marker.probe:SetShown(probeOn) end
     marker:Show()
     return marker
+end
+
+-- Named, not an inline closure: follow() runs every frame, and a `function() end`
+-- inside it would be a fresh allocation every frame for the collector to sweep up.
+local function pinView(sc, scale, x, y)
+    if sc.SetPanTarget then sc:SetPanTarget(x, y) end
+    if sc.SetZoomTarget then sc:SetZoomTarget(scale) end
+    if sc.InstantPanAndZoom then sc:InstantPanAndZoom(scale, x, y) end
 end
 
 local function follow()
@@ -410,11 +411,7 @@ local function follow()
     -- versions honor different ones, and the canvas's own OnUpdate interpolates
     -- toward the *targets* -- so if we only snap once it can drift back. Setting the
     -- targets every tick is what actually pins it to you.
-    pcall(function()
-        if sc.SetPanTarget then sc:SetPanTarget(x, y) end
-        if sc.SetZoomTarget then sc:SetZoomTarget(scale) end
-        if sc.InstantPanAndZoom then sc:InstantPanAndZoom(scale, x, y) end
-    end)
+    pcall(pinView, sc, scale, x, y)
 end
 
 -- ---------------------------------------------------------------------------

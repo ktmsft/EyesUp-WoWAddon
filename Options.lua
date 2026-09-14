@@ -26,14 +26,6 @@ NS.Options = Options
 
 local panel
 
--- Controls that only mean something in one mode. Refresh greys out the ones the
--- current mode ignores, so nobody drags "Radar size" in cue mode and wonders why
--- the world isn't changing.
--- `cueOnly` no longer means "hidden in radar mode" -- the radar isn't on this page
--- any more. It survives because the column layout reads it to work out which
--- controls are sliders and need SLIDER_LEAD headroom above them.
-local cueOnly = {}
-
 -- ---- small parts, made by hand ----------------------------------------------
 
 -- OUR OWN TOOLTIP, AND WHY IT'S WORTH A FRAME.
@@ -716,7 +708,11 @@ local function buildHudPage()
     noteL("Reloads your interface. Nothing is lost.", 26)
     placeL(makeCheck(L, "Leave the minimap alone if another addon runs it",
         function() return NS.db.hudRespectOtherAddons end,
-        function(v) NS.db.hudRespectOtherAddons = v end))
+        function(v)
+            NS.db.hudRespectOtherAddons = v
+            -- Ticking it back on re-arms the question, same as /eu compat on.
+            if v then NS.db.hudCompatAsked = nil end
+        end))
 
     -- ---- right column: what to track, and the dials ----
     local R = CreateFrame("Frame", nil, content)
@@ -751,7 +747,7 @@ local function buildHudPage()
         function(v) NS.db.hudSize = v; NS.Hud.ApplyLook() end, "%.0f px"), 44)
     -- Zoom IS range on a minimap; 0 is the widest view and the furthest sight, which
     -- is why the label leads with the yards rather than the zoom level.
-    placeR(makeSlider(R, "Zoom in (0 sees furthest)", 0, 6, 1,
+    placeR(makeSlider(R, "Zoom in (0 sees furthest)", 0, 5, 1,
         function() return NS.db.hudZoom end,
         function(v) NS.db.hudZoom = v; NS.Hud.ApplyLook() end, "%.0f"), 44)
 
@@ -979,16 +975,16 @@ local function buildCuePage()
     y = y - 6
     place(makeCheck(L, "Direction arrow",
         function() return NS.db.cueShowArrow end,
-        function(v) NS.db.cueShowArrow = v end), 26, cueOnly)
+        function(v) NS.db.cueShowArrow = v end), 26)
     place(makeCheck(L, "Show the node's name above the icon",
         function() return NS.db.cueShowName end,
-        function(v) NS.db.cueShowName = v end), 26, cueOnly)
+        function(v) NS.db.cueShowName = v end), 26)
     place(makeCheck(L, "Square icon",
         function() return NS.db.cueSquareIcon end,
-        function(v) NS.db.cueSquareIcon = v end), 26, cueOnly)
+        function(v) NS.db.cueSquareIcon = v end), 26)
     place(makeCheck(L, "Color border by node type",
         function() return NS.db.cueBorderTypeColor end,
-        function(v) NS.db.cueBorderTypeColor = v end), 26, cueOnly)
+        function(v) NS.db.cueBorderTypeColor = v end), 26)
     -- Icon source: the dropped item, the profession symbol, or your own art. See
     -- Cue.applyIcon. ("My own art" reads from textures/ -- and WoW gives Lua no way
     -- to check a texture loaded, so a blank square there is always the file itself:
@@ -1003,7 +999,7 @@ local function buildCuePage()
         { value = "custom",     label = "My own art (textures/)" },
     },
         function() return NS.db.iconStyle or "item" end,
-        function(v) NS.db.iconStyle = v; Options.SyncLayout() end), 30, cueOnly)
+        function(v) NS.db.iconStyle = v; Options.SyncLayout() end), 30)
 
     y = y - 6
     local soundLabel = L:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -1083,16 +1079,16 @@ local function buildCuePage()
     -- whatever number you picked.
     placeM(makeSlider(M, "Icons at once", 1, 3, 1,
         function() return NS.db.cueCount end,
-        function(v) NS.db.cueCount = v end, "%.0f"), 44, cueOnly)
+        function(v) NS.db.cueCount = v end, "%.0f"), 44)
     placeM(makeSlider(M, "Cue size (px)", 20, 80, 2,
         function() return NS.db.cueSize end,
-        function(v) NS.db.cueSize = v end, "%.0f"), 44, cueOnly)
+        function(v) NS.db.cueSize = v end, "%.0f"), 44)
     placeM(makeSlider(M, "Arrow size", 0.3, 1.2, 0.05,
         function() return NS.db.cueArrowScale end,
-        function(v) NS.db.cueArrowScale = v end), 44, cueOnly)
+        function(v) NS.db.cueArrowScale = v end), 44)
     placeM(makeSlider(M, "Border thickness", 0, 6, 1,
         function() return NS.db.cueBorderSize end,
-        function(v) NS.db.cueBorderSize = v end, "%.0fpx"), 44, cueOnly)
+        function(v) NS.db.cueBorderSize = v end, "%.0fpx"), 44)
     placeM(makeSlider(M, "Active opacity", 0, 1, 0.01,
         function() return NS.db.activeAlpha end,
         function(v) NS.db.activeAlpha = v end), 44)
@@ -1105,7 +1101,7 @@ local function buildCuePage()
         function(v) NS.db.detectionYards = v end, "%.0f"), 44)
     placeM(makeSlider(M, "Focus lock (yards)", 0, 60, 5,
         function() return NS.db.focusYards end,
-        function(v) NS.db.focusYards = v end, "%.0f"), 44, cueOnly)
+        function(v) NS.db.focusYards = v end, "%.0f"), 44)
 
     -- How long a node you picked stays quiet, and how faint the nodes we're only
     -- guessing about are drawn. NS.defaults explains why both of these exist.

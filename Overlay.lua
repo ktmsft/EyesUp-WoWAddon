@@ -96,7 +96,7 @@ function Overlay.Create()
     playerDot:SetPoint("CENTER")   -- you are here, always, reassuringly
 
     pointer = frame:CreateTexture(nil, "OVERLAY")
-    pointer:SetTexture(NS.ArrowTexture)
+    NS.SetArrowArt(pointer)
     pointer:SetSize(20, 20)
     pointer:SetPoint("CENTER")
     pointer:Hide()
