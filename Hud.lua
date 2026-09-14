@@ -757,6 +757,49 @@ local function neverPark(obj)
 
     return false
 end
+-- ---------------------------------------------------------------------------
+-- NOTHING OF ANYBODY'S EATS CLICKS AT SCREEN CENTRE.
+--
+-- This addon already refuses to do that itself: hudTooltips is off by default
+-- precisely because a mouse-enabled minimap in the middle of the screen swallows
+-- everything over its circle. A suite's click-catcher is the same problem wearing
+-- someone else's name, and it arrives without being asked.
+--
+-- SexyMap parents a 140px mouse-enabled frame to the Minimap and passes only the
+-- LEFT button through -- so once the HUD carries the map to the middle of the
+-- screen, right-click lands on it instead of the world. Right-click is how you turn
+-- the camera. Their feature is perfectly reasonable over a corner minimap and
+-- actively harmful over a HUD, and they have no way of knowing the map moved.
+--
+-- So we mute the mouse on it while the HUD is up, and give it back on the way out.
+-- EnableMouse is not structural -- no reparenting, no resizing, allowed in combat --
+-- and Hide/Show is deliberately not used: that is their state to own, and SexyMap
+-- itself hides this frame under its own conditions.
+--
+-- Buttons are left alone. Those are icons you deliberately click, they are small,
+-- and world pins want their tooltips wherever they are drawn.
+-- ---------------------------------------------------------------------------
+local mutedMouse = {}
+
+local function muteClickCatchers()
+    if not (active and Minimap) then return end
+    for _, child in ipairs({ Minimap:GetChildren() }) do
+        if child.GetObjectType and child:GetObjectType() == "Frame"
+           and not neverPark(child)
+           and child.IsMouseEnabled and child:IsMouseEnabled() then
+            if mutedMouse[child] == nil then mutedMouse[child] = true end
+            pcall(child.EnableMouse, child, false)
+        end
+    end
+end
+
+local function restoreClickCatchers()
+    for obj, was in pairs(mutedMouse) do
+        if obj and obj.EnableMouse then pcall(obj.EnableMouse, obj, was and true or false) end
+    end
+    wipe(mutedMouse)
+end
+
 function Hud.ParkButtons()
     if not (active and tray and NS.db and NS.db.hudKeepCorner ~= false) then return end
 
@@ -780,6 +823,9 @@ function Hud.ParkButtons()
             nButtons = nButtons + 1
         end
     end
+
+    -- Anything of theirs that would swallow clicks at screen centre, muted.
+    muteClickCatchers()
 
     -- ...and any Blizzard button hiding a level down, by name.
     for _, name in ipairs(BLIZZ_BUTTONS) do
@@ -924,6 +970,10 @@ end
 local function restoreArt()
     -- Quest/task blobs back to Blizzard's defaults (best-effort; /reload is exact).
     setBlobAlpha(1)
+
+    -- Their click-catchers get their mouse back before anything else moves, so a
+    -- suite is never left with a dead frame it thinks is live.
+    restoreClickCatchers()
 
     -- Hand the buttons back the way we found them: same parent, same strata, same
     -- anchors, to the pixel.
@@ -1084,17 +1134,37 @@ function Hud.Disable()
     -- false, which is the exact case this is here to preserve.
     local wantMouse = true
 
+    -- EVERY STEP GUARDED, AND THIS PATH MOST OF ALL.
+    --
+    -- Enable aborting halfway is bad; Disable aborting halfway is worse, because
+    -- what is left behind is somebody's minimap in a state nothing will ever tidy
+    -- up -- wrong size, wrong parent, wrong strata, and no code path that runs
+    -- again to finish the job. So each restore stands on its own and a failure in
+    -- one cannot cost the rest.
+    --
+    -- The scale line is the one that actually bit: SexyMap hooks SetScale and its
+    -- hook throws (see placeMinimap), and this call was unguarded, so `/eu off`
+    -- errored out of Disable at the second-to-last step. Same treatment as the
+    -- outbound path -- don't write a value the frame already has, and survive it
+    -- if the write reaches somebody else's broken hook.
+    --
+    -- NOTE we deliberately use the ORDINARY setters here, not the raw ones. On the
+    -- way out we WANT a suite's hooks to run: putting the map back where its owner
+    -- wants it is the whole job, and their hook is better informed about that than
+    -- our snapshot is.
     if saved then
         if saved.mouse ~= nil then wantMouse = saved.mouse end
-        Minimap:SetParent(saved.parent)
-        Minimap:ClearAllPoints()
-        if saved.point[1] then Minimap:SetPoint(unpack(saved.point)) end
-        Minimap:SetSize(saved.w, saved.h)
-        Minimap:SetAlpha(saved.alpha)
-        Minimap:SetFrameStrata(saved.strata)
-        if saved.level then Minimap:SetFrameLevel(saved.level) end
-        if saved.scale then Minimap:SetScale(saved.scale) end
-        if saved.zoom then Minimap:SetZoom(saved.zoom) end
+        pcall(Minimap.SetParent, Minimap, saved.parent)
+        pcall(Minimap.ClearAllPoints, Minimap)
+        if saved.point[1] then pcall(Minimap.SetPoint, Minimap, unpack(saved.point)) end
+        pcall(Minimap.SetSize, Minimap, saved.w, saved.h)
+        pcall(Minimap.SetAlpha, Minimap, saved.alpha)
+        pcall(Minimap.SetFrameStrata, Minimap, saved.strata)
+        if saved.level then pcall(Minimap.SetFrameLevel, Minimap, saved.level) end
+        if saved.scale and abs((Minimap:GetScale() or 1) - saved.scale) > 0.001 then
+            pcall(Minimap.SetScale, Minimap, saved.scale)
+        end
+        if saved.zoom then pcall(Minimap.SetZoom, Minimap, saved.zoom) end
     end
 
     -- The mask is the one thing we cannot hand back exactly. There is no

@@ -14,6 +14,11 @@ local addonName, NS = ...
 
 local Data = NS.Data
 
+-- Forward-declared so the login handler above its definition can reach it without
+-- it becoming a stray global. `function whatsNew()` at file scope would have put a
+-- name in _G, which is exactly what the ns table exists to avoid.
+local whatsNew
+
 -- ---------------------------------------------------------------------------
 -- Keybindings (see Bindings.xml).
 --
@@ -443,6 +448,17 @@ ev:SetScript("OnEvent", function(_, event, ...)
             EyesUpAccountDB = EyesUpDevAccountDB
         end
 
+        -- HAS THIS CHARACTER EVER RUN THE ADDON BEFORE? Answered HERE, because it
+        -- is the only moment it can be: one line further down the file exists and
+        -- the question is unanswerable forever after.
+        --
+        -- The what's-new note needs it. Keying that off "have we stored a version
+        -- number" would show nothing at all to the people it is written for --
+        -- everyone upgrading from 1.2.6 has no stored version either, so they'd be
+        -- indistinguishable from a first-time install and would be told nothing.
+        NS.freshInstall = (EyesUpDB == nil or not next(EyesUpDB))
+                          and (EyesUpAccountDB == nil or not next(EyesUpAccountDB))
+
         EyesUpDB       = EyesUpDB or {}         -- per-character file
         EyesUpAccountDB = EyesUpAccountDB or {}  -- shared-across-all-characters file
 
@@ -619,6 +635,7 @@ ev:SetScript("OnEvent", function(_, event, ...)
         NS.Options.Init()                  -- get listed in Settings before anyone looks
 
         NS.Print("eyes up. |cffffff00/eu|r for options.")
+        whatsNew()
         if NS.migrated then
             NS.Print("|cff88ff88Found your old NodeSight data and brought it along.|r")
         end
@@ -675,6 +692,53 @@ local function markHere(nodeType)
     if not mapID then NS.Print("I don't know where you are."); return end
     Data.AddNode(mapID, x, y, nodeType, nil, "Manual mark")
     NS.Printf("marked a %s node right here.", NS.NodeTypeLabel[nodeType] or nodeType)
+end
+
+-- ---------------------------------------------------------------------------
+-- WHAT'S NEW -- ONCE, AND ONLY ON AN UPGRADE.
+--
+-- The standing rule in this addon is that nothing prints to chat at login. It is
+-- somebody's screen, they did not ask, and a changelog exists. This is the one
+-- exception, and it earns it by being genuinely once: we write the version we last
+-- said hello for into saved variables, and only speak when the running version is
+-- different from it.
+--
+-- A FRESH INSTALL SAYS NOTHING. There is no "new" for somebody who has never run an
+-- older one -- they'd be reading a list of things they have no memory of not having.
+-- We record the version silently and move on.
+--
+-- Keep it short and keep it about what they'll SEE. Not a changelog, not a feature
+-- tour: four lines, the ones worth knowing, and an explicit note that it won't be
+-- back. Anything longer belongs in CHANGELOG.md, which is where it already is.
+-- ---------------------------------------------------------------------------
+local function currentVersion()
+    local A = _G.C_AddOns
+    local get = (A and A.GetAddOnMetadata) or _G.GetAddOnMetadata
+    return get and get(addonName, "Version") or nil
+end
+
+function whatsNew()  -- assigns the local declared at the top
+    local db = NS.db
+    if not db then return end
+
+    local now = currentVersion()
+    if not now then return end
+
+    local seen = db.lastSeenVersion
+    db.lastSeenVersion = now                 -- written either way, so this can't repeat
+
+    -- Never on a first run: there is no "new" for somebody with nothing to compare
+    -- it to. NS.freshInstall, not `seen == nil` -- see InitDB for why those are not
+    -- the same question and why using the wrong one shows this to nobody.
+    if NS.freshInstall then return end
+    if seen == now then return end
+
+    NS.Printf("|cff66ff66what's new in %s|r", now)
+    print("  Move the HUD! Unlock it, drag it anywhere, lock it again.  |cffffff00/eu move|r")
+    print("  A blip size slider, so the dots can be as big as you like.")
+    print("  It can step aside while you're fighting, if you want it to.")
+    print("  The corner map is framed to match your UI including borders from addons like SexyMap")
+    print("  |cffffff00/eu|r for the options. This won't show again.")
 end
 
 -- ---------------------------------------------------------------------------
@@ -1289,6 +1353,11 @@ SlashCmdList.EYESUP = function(msg)
     -- ---- everything that isn't the HUD -------------------------------------
     -- One door, so the front page can stay eight lines. Nothing here was removed;
     -- it just stopped being the first thing you see when you ask for help.
+    elseif cmd == "arrow" then
+        -- The corner map's "you are here" marker, drawn as a magenta square so the
+        -- question "is it rendering at all" stops being a matter of opinion.
+        if NS.Corner and NS.Corner.Probe then NS.Corner.Probe() end
+
     elseif cmd == "art" then
         -- Replaces "which texture should the corner map wear?" with a look at what
         -- this client actually has. See the note above Corner.ArtReport.

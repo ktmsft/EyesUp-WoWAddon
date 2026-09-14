@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.1 — 2026-08-14
+
+- **Plays nicely with minimap addons.** Tested against SexyMap: the HUD can take the
+  map without a fight, and the corner wears that addon's own border so your UI still
+  looks like your UI.
+- Fixed: HandyNotes pins were being pulled into the corner instead of staying on the
+  map, where they mean something.
+- Fixed: the "you are here" arrow on the corner map was invisible.
+- Fixed: a couple of errors when turning the HUD on or off with SexyMap installed.
+
 ## 1.3.0 — 2026-08-14
 
 - **Ready for 12.1.**

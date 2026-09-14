@@ -63,6 +63,7 @@ local origAddDataProvider       -- saved so nothing can re-add a pin behind our 
 -- definitions. This bit us twice in one sitting -- it is not a hypothetical.
 local borderTex, borderHolder
 local ensureBorder
+local probeOn = false        -- /eu arrow: the magenta square, on demand
 local collectSuiteBorder, paintSuiteBorder, hideSuiteBorder
 
 -- ---------------------------------------------------------------------------
@@ -272,29 +273,98 @@ end
 -- knowing which way you're looking is not a reason to point somewhere wrong.
 -- ---------------------------------------------------------------------------
 local function ensureMarker(tray)
+    -- PARENTED TO UIParent, ANCHORED TO THE TRAY.
+    --
+    -- It used to be a child of the tray, and spent a long evening reporting itself
+    -- shown, visible, at the right size, in the right place, above everything, at
+    -- full alpha -- and drawing nothing. Every one of those answers is about the
+    -- frame ITSELF. None of them covers what it inherits: alpha multiplies down the
+    -- parent chain and IsVisible() has no opinion on it, so a frame under a faded or
+    -- clipped parent looks perfect from the API and is not on your screen.
+    --
+    -- It never needed to be a child. Anchoring gives it the position; parenting only
+    -- ever gave it somebody else's inherited state to be at the mercy of. Hanging it
+    -- off UIParent takes the whole class of problem away rather than diagnosing this
+    -- instance of it, and costs nothing -- the tray does not move.
     if not marker then
-        marker = CreateFrame("Frame", nil, tray)
+        marker = CreateFrame("Frame", nil, UIParent)
         marker:SetSize(MARKER_SIZE, MARKER_SIZE)
+
+        -- A MAGENTA SQUARE BEHIND THE ARROW, IN DEBUG ONLY.
+        --
+        -- Two rounds of instrumentation said this frame was shown, visible, on top,
+        -- correctly placed and carrying a valid texture at full alpha -- while it
+        -- was plainly not on screen. When every number says fine and your eyes say
+        -- otherwise, one of the numbers is answering a different question than the
+        -- one you're asking. So stop reading and render something impossible to
+        -- miss: if the magenta shows, the frame is fine and the ARROW ART is the
+        -- problem; if it doesn't, the frame isn't drawing and every reading above
+        -- has been describing a frame that never made it to the screen.
+        marker.probe = marker:CreateTexture(nil, "BACKGROUND")
+        marker.probe:SetAllPoints(marker)
+        marker.probe:SetColorTexture(1, 0, 1, 1)
+        marker.probe:Hide()
+
+        -- A DARK OUTLINE UNDER IT, so it reads on any terrain.
+        --
+        -- The magenta probe settled the second half of this: the arrow was drawing
+        -- the whole time and simply could not be picked out against a busy map. An
+        -- arrow you cannot find is worth the same as no arrow, and "where am I" is
+        -- the entire job of this corner. A slightly larger black copy behind the
+        -- real one costs one texture and works against grass, snow and stone alike
+        -- -- the same trick Blizzard's own map pins use.
+        local shadow = marker:CreateTexture(nil, "ARTWORK")
+        shadow:SetPoint("CENTER", marker, "CENTER", 0, 0)
+        shadow:SetSize(MARKER_SIZE + 4, MARKER_SIZE + 4)
+        shadow:SetVertexColor(0, 0, 0, 0.7)
+        marker.shadow = shadow
+
         local tex = marker:CreateTexture(nil, "OVERLAY")
         tex:SetAllPoints(marker)
-        tex:SetTexture(NS.ArrowTexture)
         marker.tex = tex
+
+        -- THE MODERN ARROW IF THIS CLIENT HAS IT, the old file if not.
+        --
+        -- NS.ArrowTexture is Interface\Minimap\MinimapArrow, a legacy path that
+        -- still resolves (it came back as file id 136431) but draws the old, dim
+        -- art. UI-HUD-Minimap-Arrow-Player is what the live minimap actually wears
+        -- on 12.1 -- we know it exists because /eu art found it on the real map --
+        -- and it is brighter and better outlined.
+        --
+        -- Verified before use, the same way the border art is: GetAtlasInfo returns
+        -- nil for a name this client has never heard of, which is the existence
+        -- check a bare file path can never get. No SetTexCoord after SetAtlas, ever.
+        local atlas = "UI-HUD-Minimap-Arrow-Player"
+        local ok = C_Texture and C_Texture.GetAtlasInfo
+                   and select(2, pcall(C_Texture.GetAtlasInfo, atlas))
+        if ok then
+            tex:SetAtlas(atlas, false)
+            shadow:SetAtlas(atlas, false)
+        else
+            tex:SetTexture(NS.ArrowTexture)
+            shadow:SetTexture(NS.ArrowTexture)
+        end
+        shadow:SetVertexColor(0, 0, 0, 0.7)     -- re-assert: SetAtlas resets colour
     end
 
-    marker:SetParent(tray)
+    marker:SetParent(UIParent)
     marker:ClearAllPoints()
     marker:SetPoint("CENTER", tray, "CENTER", 0, 0)
-    -- Above everything the map draws -- see raiseAboveMap. This was map level + 4,
-    -- which is under the terrain, so the "you are here" arrow was quietly buried by
-    -- the same bug the border had. The buttons orbit the rim and this is sixteen
-    -- pixels dead centre, so nothing of yours gets covered.
-    raiseAboveMap(marker, 4)
+    -- Above the corner, plainly. Now that it is not a child of the tray it can be
+    -- given a strata outright instead of being threaded into the map's own stack --
+    -- MEDIUM clears the tray (LOW) and everything the canvas draws inside it, and
+    -- the parked addon buttons share MEDIUM but orbit the rim while this is sixteen
+    -- pixels dead centre. Simpler than measuring the map's deepest child every half
+    -- second, and it cannot be undone by the canvas rebuilding.
+    marker:SetFrameStrata("MEDIUM")
+    marker:SetFrameLevel(200)
     -- FULL STRENGTH, whatever cornerAlpha says. It used to fade with the map, which
     -- is wrong the moment that dial does anything: the whole job of this corner is
     -- "where am I", and turning the map down to sit quietly behind your UI would
     -- take the answer down with it. The marker hangs off the TRAY, not the map, so
     -- it doesn't inherit the fade -- this is a choice, not an accident of parenting.
     marker:SetAlpha(1)
+    if marker.probe then marker.probe:SetShown(probeOn) end
     marker:Show()
     return marker
 end
@@ -305,7 +375,11 @@ local function follow()
     -- Before the early-outs: which way you're looking doesn't depend on any of them.
     if marker then
         local facing = GetPlayerFacing and GetPlayerFacing()
-        if facing then marker.tex:SetRotation(facing) end
+        -- The shadow turns with it, or it stops being a shadow the moment you do.
+        if facing then
+            marker.tex:SetRotation(facing)
+            if marker.shadow then marker.shadow:SetRotation(facing) end
+        end
     end
 
     local mapID = C_Map.GetBestMapForUnit("player")
@@ -450,7 +524,8 @@ local function shapeSweep()
     -- border and the arrow back under the terrain. Twice a second, and it's two
     -- setters over a tree of five frames, so it costs nothing to be certain.
     raiseAboveMap(borderHolder, 2)
-    raiseAboveMap(marker, 4)
+    -- The marker is no longer in the map's stack; it has its own strata. Only the
+    -- border still needs threading above the canvas.
 
     if not ensureShapeMask() then return end     -- square, or no mask support
     shapeWalk(canvasRoot(), 0)
@@ -702,7 +777,7 @@ function ensureBorder(tray)
         borderTex:SetAllPoints(borderHolder)
     end
     borderHolder:SetParent(tray)
-    raiseAboveMap(borderHolder, 2)      -- 2, so the marker's 4 still wins over it
+    raiseAboveMap(borderHolder, 2)      -- above the canvas; the marker has its own strata
 
     if recipes then
         -- The suite's own art, rebuilt on our textures. The holder is the tray's
@@ -778,8 +853,22 @@ function collectSuiteBorder()
             if r.GetObjectType and r:GetObjectType() == "Texture" then
                 local s = rawget(r, "settings")
                 if type(s) == "table" and s.texture then
+                    -- THE RECIPE DOES NOT CARRY A SIZE. SexyMap writes
+                    -- `(t.width or defaultSize) * (t.scale or 1)` onto the texture,
+                    -- and `defaultSize` is a local of theirs that never reaches `t`
+                    -- -- so s.width is usually nil and a fallback is a guess.
+                    --
+                    -- The live texture is not a guess: it is already sized, by them,
+                    -- for the art they chose. Take the measurement instead. Guessing
+                    -- 140 drew their ring shrunk, which walks the opaque band of the
+                    -- ring inwards over the middle of the map -- and over the "you
+                    -- are here" arrow sitting in it.
                     found = found or {}
-                    found[#found + 1] = s
+                    found[#found + 1] = {
+                        settings = s,
+                        w = r:GetWidth() or 0,
+                        h = r:GetHeight() or 0,
+                    }
                 end
             end
         end
@@ -796,14 +885,17 @@ end
 function paintSuiteBorder(tray, recipes)
     if not (recipes and #recipes > 0) then return false end
 
-    -- Their art is sized against a stock ~140px map, so bring it to this tray --
-    -- then apply the player's Frame size on top. That slider governs the stock ring
-    -- too; it means the same thing on both paths ("how big is the frame"), so one
-    -- dial is right. Without this it silently did nothing whenever a suite was
-    -- dressing the map, which is worse than not having it.
+    -- Their art is sized for the map it is currently framing, so scale by the ratio
+    -- of our corner to THAT map -- then the player's Frame size on top. Measuring
+    -- the live Minimap beats assuming 140: a suite that resized the map is the
+    -- normal case, and assuming is what broke this the first time.
+    local mm = (_G.Minimap and _G.Minimap:GetWidth()) or 140
+    if mm <= 0 then mm = 140 end
     local user  = tonumber(NS.db and NS.db.cornerBorderScale) or 1
-    local scale = ((tray:GetWidth() or 140) / 140) * user
-    for i, s in ipairs(recipes) do
+    local scale = ((tray:GetWidth() or 140) / mm) * user
+
+    for i, rec in ipairs(recipes) do
+        local s = rec.settings
         local t = suiteTex[i]
         if not t then
             t = borderHolder:CreateTexture(nil, "ARTWORK")
@@ -813,9 +905,9 @@ function paintSuiteBorder(tray, recipes)
         t:SetBlendMode(s.blendMode or "ADD")
         t:SetVertexColor(s.r or 1, s.g or 1, s.b or 1, s.a or 1)
         t:SetDrawLayer(s.drawLayer or "ARTWORK")
-        local w = (s.width  or 140) * (s.scale or 1) * scale
-        local h = (s.height or 140) * (s.scale or 1) * scale
-        t:SetSize(w, h)
+        -- Measured off their live texture, never read out of the recipe: the recipe
+        -- has no size in it at all. See collectSuiteBorder.
+        t:SetSize(rec.w * scale, rec.h * scale)
         t:ClearAllPoints()
         t:SetPoint("CENTER", borderHolder, "CENTER",
             (s.hNudge or 0) * scale, (s.vNudge or 0) * scale)
@@ -829,6 +921,41 @@ end
 
 function hideSuiteBorder()
     for i = 1, #suiteTex do suiteTex[i]:Hide() end
+end
+
+-- /eu arrow -- turn the magenta square on and say what happened.
+--
+-- Tying this to /eu debug made the test ambiguous: "no magenta" could mean the
+-- frame isn't drawing, or simply that debug was off. A test whose negative result
+-- has two explanations is not a test. This one reports whether the marker exists at
+-- all, which is itself an answer -- a nil marker means ensureMarker never ran and
+-- the whole line of enquiry moves somewhere else.
+function Corner.Probe()
+    if not marker then
+        NS.Print("|cffff6666there is no arrow frame at all|r -- the corner map hasn't "
+            .. "built one. That's the answer: nothing is being drawn to hide.")
+        return
+    end
+    if not marker.probe then
+        NS.Print("|cffffcc00this build's marker predates the probe|r -- /reload and try again.")
+        return
+    end
+
+    probeOn = not probeOn
+    marker.probe:SetShown(probeOn)
+    NS.Printf("arrow probe |cff66ff66%s|r -- a magenta square where the arrow should be.",
+        probeOn and "on" or "off")
+
+    local cx, cy = marker:GetCenter()
+    NS.Printf("  frame: %s, %s, level %d, %dx%d at %d,%d, alpha %.2f",
+        marker:IsShown() and "shown" or "|cffff6666hidden|r",
+        marker:IsVisible() and "visible" or "|cffff6666not visible|r",
+        marker:GetFrameLevel() or -1,
+        math.floor(marker:GetWidth() or 0), math.floor(marker:GetHeight() or 0),
+        math.floor(cx or -9999), math.floor(cy or -9999), marker:GetAlpha() or 0)
+    NS.Printf("  arrow texture: %s, %s",
+        tostring(marker.tex and marker.tex:GetTexture()),
+        (marker.tex and marker.tex:IsShown()) and "shown" or "|cffff6666hidden|r")
 end
 
 -- What the frame is drawn at right now, so a slider can start its handle where the
@@ -874,10 +1001,45 @@ function Corner.ArtReport()
 
     -- The suite path wins when it applies, so report it first or the atlas lines
     -- below read as the answer when they aren't being used at all.
+    -- Layering, as measured. Three frames fight over the same disc -- the map, the
+    -- frame around it and the "you are here" arrow -- and when one of them vanishes
+    -- the only useful question is which strata and level each actually ended up at.
+    -- Inference has been wrong about this twice.
+    -- Levels alone said everything was fine while the arrow was plainly missing, so
+    -- the rect goes in too: a frame can be shown, visible and on top, and still be
+    -- somewhere you are not looking.
+    local function state(label, f)
+        if not f then NS.Printf("  %-8s |cff888888absent|r", label) return end
+        local cx, cy = f:GetCenter()
+        NS.Printf("  %-8s %s  L%d  %dx%d at %d,%d %s", label,
+            f:IsShown() and "|cff66ff66shown|r" or "|cffff6666hidden|r",
+            f:GetFrameLevel() or -1,
+            math.floor(f:GetWidth() or 0), math.floor(f:GetHeight() or 0),
+            math.floor(cx or -9999), math.floor(cy or -9999),
+            f:IsVisible() and "" or "|cffff6666(a parent is hidden)|r")
+    end
+    NS.Print("layering:")
+    state("map", frame)
+    state("border", borderHolder)
+    state("arrow", marker)
+    if marker and marker.tex then
+        NS.Printf("  %-8s texture %s  alpha %.2f", "arrow art",
+            tostring(marker.tex:GetTexture()), marker:GetAlpha() or 0)
+    end
+
     local recipes = collectSuiteBorder()
     if recipes then
         NS.Printf("|cff66ff66a minimap addon is dressing the map|r -- %d border texture(s) "
             .. "found, rebuilt around the corner.", #recipes)
+        -- What we actually painted. A border set that includes a big opaque fill is
+        -- the difference between "a frame around the map" and "a lid on it".
+        for i, rec in ipairs(recipes) do
+            local s = rec.settings
+            NS.Printf("    %d: %s  %dx%d  blend %s  alpha %.2f", i,
+                tostring(s.texture):match("[^\\/]+$") or "?",
+                math.floor(rec.w or 0), math.floor(rec.h or 0),
+                tostring(s.blendMode or "ADD"), s.a or 1)
+        end
         NS.Print("  |cff888888The stock ring isn't used at all while this is true, so "
             .. "nothing below applies.|r")
         return
