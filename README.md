@@ -158,7 +158,7 @@ the first thing you see. The long forms still work too, so `/eu hud size 400` is
 same command as `/eu size 400`.
 
 `/eyesup` and `/ns` work as well. Under **Escape → Keybindings → Eyes Up Add On** you
-can bind *Toggle the heads-up display* and *Toggle the addon*.
+can bind *Toggle the heads-up display* and *Toggle the cue*.
 
 ## What it can't do
 

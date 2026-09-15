@@ -759,10 +759,8 @@ function whatsNew()  -- assigns the local declared at the top
     if seen == now then return end
 
     NS.Printf("|cff66ff66what's new in %s|r", now)
-    print("  Move the HUD! Unlock it, drag it anywhere, lock it again.  |cffffff00/eu move|r")
-    print("  A blip size slider, so the dots can be as big as you like.")
-    print("  It can step aside while you're fighting, if you want it to.")
-    print("  The corner map is framed to match your UI including borders from addons like SexyMap")
+    print("  The cue's arrow turns smoothly with your camera, and it's easier to see.")
+    print("  Your minimap rotation and tracking always come back when the HUD lets go.")
     print("  |cffffff00/eu|r for the options. This won't show again.")
 end
 
