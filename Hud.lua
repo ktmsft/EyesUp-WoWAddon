@@ -594,6 +594,7 @@ local function reanchor(btn)
     local m = moved[btn]
     if not (m and tray) then return end
     reanchoring = true                     -- so our own SetPoint doesn't re-trigger the hook
+    m.trayW = tray:GetWidth()              -- what adopt's "still in place?" check compares
     if m.angle then
         local r = (tray:GetWidth() / 2) + 10
         btn:ClearAllPoints()
@@ -623,6 +624,19 @@ local function adopt(btn)
     -- adopted it the test can't answer any more (it's on the tray now), so a button
     -- we already own stays owned until the HUD comes down.
     if not (moved[btn] or followsMinimap(btn)) then return end
+
+    -- Already ours and exactly where we left it: done. The patrol asks this of every
+    -- button twice a second, and re-parenting and re-anchoring one that hasn't moved
+    -- makes the client lay it out again for nothing. Anything that DOES move it gets
+    -- caught here: a new parent, a new strata, its anchors cleared, or the tray
+    -- resized under an orbit. A plain SetPoint never reaches this far -- the hook
+    -- below has already put it back.
+    local m = moved[btn]
+    if m and btn.__eyesupHooked and btn:GetParent() == tray
+       and btn:GetFrameStrata() == "MEDIUM" and btn:GetNumPoints() > 0
+       and m.trayW == tray:GetWidth() then
+        return
+    end
 
     if not moved[btn] then
         local p, rel, rp, x, y = btn:GetPoint(1)
@@ -860,12 +874,19 @@ end
 local BLOB_KINDS  = { "Quest", "Task", "Arch" }
 local BLOB_PARTS  = { "InsideAlpha", "OutsideAlpha", "RingAlpha" }
 
+-- The setter names, built once. The patrol calls this twice a second, and nine
+-- string concatenations a call is garbage for no reason.
+local BLOB_SETTERS = {}
+for _, k in ipairs(BLOB_KINDS) do
+    for _, part in ipairs(BLOB_PARTS) do
+        BLOB_SETTERS[#BLOB_SETTERS + 1] = "Set" .. k .. "Blob" .. part
+    end
+end
+
 local function setBlobAlpha(a)
-    for _, k in ipairs(BLOB_KINDS) do
-        for _, part in ipairs(BLOB_PARTS) do
-            local m = Minimap["Set" .. k .. "Blob" .. part]
-            if m then pcall(m, Minimap, a) end
-        end
+    for i = 1, #BLOB_SETTERS do
+        local m = Minimap[BLOB_SETTERS[i]]
+        if m then pcall(m, Minimap, a) end
     end
 end
 
@@ -1529,6 +1550,17 @@ end)
 local sincePatrol = 0
 local lastHidCount = -1
 
+local TRACK_BACKSTOP = 5          -- seconds
+local sinceTrack = 0
+local trackingDirty = true        -- ApplyLook applies it on Enable; this is the patrol's own
+
+-- Tracking changed -- the player, another addon, a profession learned, or our own
+-- SetTracking. The patrol's next pass re-applies; our own change comes back round
+-- as a pass with nothing left to do.
+local trackWatch = CreateFrame("Frame")
+trackWatch:RegisterEvent("MINIMAP_UPDATE_TRACKING")
+trackWatch:SetScript("OnEvent", function() trackingDirty = true end)
+
 function startPatrol()
     if patrol then patrol:Show() return end
     patrol = CreateFrame("Frame")
@@ -1543,7 +1575,15 @@ function startPatrol()
         -- never turn into a thousand-line error storm (it did once already).
         pcall(Hud.ParkButtons)
         pcall(setBlobAlpha, 0)        -- quest blobs redraw as objectives change
-        pcall(applyTracking)          -- keep tracking pinned to gathering-only
+        -- Keep tracking pinned to gathering-only. Not every pass: reading the list
+        -- is a table from the client per tracking type. The client says when it
+        -- changes (MINIMAP_UPDATE_TRACKING, below); the slow re-check is the
+        -- backstop for a change that arrives without one.
+        sinceTrack = sinceTrack + 0.5
+        if trackingDirty or sinceTrack >= TRACK_BACKSTOP then
+            trackingDirty, sinceTrack = false, 0
+            pcall(applyTracking)
+        end
         pcall(applyRing)              -- 12.1 can reset the ring on zone-in
         local n = 0
         if NS.db.hudSweep ~= false then

@@ -294,6 +294,7 @@ end
 -- ---------------------------------------------------------------------------
 local cache = {}
 local cacheGUID = nil
+local RELOCATE_EVERY = 0.5    -- seconds between name searches; see ForEachNearby
 
 local function nodeFor(guid, nodeType, id, name)
     if cacheGUID ~= guid then
@@ -352,14 +353,27 @@ function Live.ForEachNearby(mapID, px, py, fn)
     -- silently throw away exactly the readings we care most about.
     local reach = (NS.db and NS.db.detectionYards) or 60
 
+    -- NOT EVERY TICK. The name search walks your whole database for this zone (and
+    -- a patch of GatherMate's), and the thing it's placing doesn't move. So search
+    -- twice a second and measure from the answer in between -- the distance and
+    -- bearing still follow you every tick. Twice a second rather than once per
+    -- target, because the nearest record of that name can change as you close in,
+    -- and the closer one is the likelier to be the plant in front of you.
     local dist, bearing
-    local found, d, b = Data.LocateByName(mapID, px, py, name, reach)
-    if not found and Seed then
-        found, d, b = Seed.LocateByName(mapID, px, py, name, reach)
+    local now = GetTime()
+    if node.mapID ~= mapID or not node.locateAt or now >= node.locateAt then
+        node.locateAt = now + RELOCATE_EVERY
+        node.mapID = mapID
+        local found = Data.LocateByName(mapID, px, py, name, reach)
+        if not found and Seed then
+            found = Seed.LocateByName(mapID, px, py, name, reach)
+        end
+        node.placed = found ~= nil
+        if found then node.x, node.y = found.x, found.y end
     end
-    if found then
-        dist, bearing = d, b
-        node.x, node.y = found.x, found.y
+    if node.placed then
+        dist    = Data.DistanceYards(mapID, px, py, node.x, node.y)
+        bearing = Data.Bearing(mapID, px, py, node.x, node.y)
     end
 
     if not dist then

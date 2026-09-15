@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Lighter on your frame rate: the corner map sits idle while you stand still, and busy
+  cities and raids cost less.
+
 ## 1.3.2 — 2026-09-14
 
 - **The cue's arrow turns smoothly** with the camera, and wears the brighter minimap

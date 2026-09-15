@@ -370,6 +370,18 @@ local function pinView(sc, scale, x, y)
     if sc.InstantPanAndZoom then sc:InstantPanAndZoom(scale, x, y) end
 end
 
+-- ONLY WHEN SOMETHING MOVED, plus a re-assert a few times a second.
+--
+-- InstantPanAndZoom isn't a setter, it's a re-layout: the canvas tells every pin
+-- and every data provider it has on it that the view changed. Doing that sixty
+-- times a second while you stand still at a node is the corner map's whole cost,
+-- for a picture that isn't changing. So skip a view we have already pinned --
+-- except every REASSERT seconds regardless, because the canvas interpolates
+-- toward its own targets and can drift off ours. lastMapID going nil (Enable,
+-- Disable) or changing forces it, so a new zone is never a quarter-second late.
+local REASSERT = 0.25
+local pinnedX, pinnedY, pinnedScale, pinnedMap, pinnedAt = nil, nil, nil, nil, 0
+
 local function follow()
     if not (active and frame) then return end
 
@@ -389,6 +401,8 @@ local function follow()
     if mapID ~= lastMapID then
         pcall(frame.SetMapID, frame, mapID)
         lastMapID = mapID
+        pinnedMap = nil                 -- a fresh map is always pinned at once
+
     end
 
     local pos = C_Map.GetPlayerMapPosition(mapID, "player")
@@ -411,6 +425,12 @@ local function follow()
     -- versions honor different ones, and the canvas's own OnUpdate interpolates
     -- toward the *targets* -- so if we only snap once it can drift back. Setting the
     -- targets every tick is what actually pins it to you.
+    local now = GetTime()
+    if x == pinnedX and y == pinnedY and scale == pinnedScale and mapID == pinnedMap
+       and (now - pinnedAt) < REASSERT then
+        return
+    end
+    pinnedX, pinnedY, pinnedScale, pinnedMap, pinnedAt = x, y, scale, mapID, now
     pcall(pinView, sc, scale, x, y)
 end
 

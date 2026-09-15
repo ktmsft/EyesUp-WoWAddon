@@ -439,7 +439,10 @@ end
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("ADDON_LOADED")
 ev:RegisterEvent("PLAYER_LOGIN")
-ev:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED")
+-- Yours only. Registered plainly, this fires for every cast by every unit the
+-- client tracks -- party, raid, nameplates -- which in a city or a raid is a
+-- constant stream of events arriving just to be thrown away.
+ev:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 ev:RegisterEvent("LOOT_READY")
 ev:RegisterEvent("LOOT_OPENED")
 ev:RegisterEvent("LOOT_CLOSED")

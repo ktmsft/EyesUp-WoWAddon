@@ -314,11 +314,28 @@ end
 function Data.ForEachNearby(mapID, px, py, fn)
     local zone = Data.nodes[mapID]
     if not zone then return end
-    for _, n in ipairs(zone) do
-        if Data.IsVisible(n.type, n.id) and Data.IsAvailable(n) then
+    local w, h = Data.MapSize(mapID)
+    local range = (NS.db and NS.db.detectionYards) or 60
+    local inRange = Data.InRange
+    for i = 1, #zone do
+        local n = zone[i]
+        -- Range FIRST: it's plain arithmetic, and it rules out nearly the whole zone.
+        -- The filter lookups, the square root and the atan2 are only paid for the
+        -- handful that are actually near you.
+        if inRange(w, h, px, py, n.x, n.y, range)
+           and Data.IsVisible(n.type, n.id) and Data.IsAvailable(n) then
             local dist = Data.DistanceYards(mapID, px, py, n.x, n.y)
             local bearing = Data.Bearing(mapID, px, py, n.x, n.y)
             fn(n, dist, bearing)
         end
     end
+end
+
+-- Is (x, y) within `range` yards of (px, py) on a map w by h yards? No square root:
+-- it compares squares, which is all a yes/no needs. Sources use it to skip the
+-- expensive part for the nodes Scan would throw away anyway.
+function Data.InRange(w, h, px, py, x, y, range)
+    local dx = (x - px) * w
+    local dy = (y - py) * h
+    return dx * dx + dy * dy <= range * range
 end

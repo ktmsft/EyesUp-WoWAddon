@@ -304,8 +304,10 @@ local function eachInRange(mapID, px, py, fn)
     -- fractions. Convert on the SMALLER axis, which makes the ring count
     -- conservative -- an extra empty bucket is free, a missed node isn't.
     local w, h = Data.MapSize(mapID)
-    local rangeNorm = (db.detectionYards or 60) / min(w, h)
+    local range = db.detectionYards or 60
+    local rangeNorm = range / min(w, h)
     local rings = ceil(rangeNorm / CELL)
+    local inRange = Data.InRange
 
     local cx0, cy0 = floor(px / CELL), floor(py / CELL)
 
@@ -315,7 +317,10 @@ local function eachInRange(mapID, px, py, fn)
             if bucket then
                 for i = 1, #bucket do
                     local n = bucket[i]
+                    -- The cells are square and the range is a circle, so most of
+                    -- what the rings visit is still too far. Cheapest test first.
                     if not n.superseded
+                       and inRange(w, h, px, py, n.x, n.y, range)
                        and Data.IsVisible(n.type, n.id)
                        and Data.IsAvailable(n) then
                         fn(n,
