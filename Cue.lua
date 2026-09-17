@@ -245,6 +245,18 @@ local function applyIcon(slot, node)
         slot.border:SetColorTexture(bc[1], bc[2], bc[3], bc[4])
     end
 
+    -- The arrow says the same thing the border does. The art is gold, and a
+    -- tint multiplies, so gold times blue comes out olive: take the colour out
+    -- first, then put the node's in. The shadow underneath stays black, which
+    -- is what keeps a dark tint (lumber brown) readable against the ground.
+    if db.cueBorderTypeColor then
+        slot.arrow:SetDesaturated(true)
+        slot.arrow:SetVertexColor(c[1], c[2], c[3])
+    else
+        slot.arrow:SetDesaturated(false)
+        slot.arrow:SetVertexColor(1, 1, 1)
+    end
+
     -- The name tag's text -- set here (on target change) rather than every frame.
     if slot.name then slot.name:SetText(node.name or "") end
 end

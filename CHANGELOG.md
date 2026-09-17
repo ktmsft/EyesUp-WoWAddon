@@ -5,6 +5,9 @@
 - **Track by expansion.** Under *What to track → By expansion*, switch a gathering
   type off in one expansion's zones, like ore in Midnight but not in Battle for
   Azeroth. The HUD and the cue both follow it.
+- The cue's arrow wears the node's colour, like its border. Untick *Color border and
+  arrow by type* for the plain gold one.
+- A shorter intro on the cue's settings page.
 - Lighter on your frame rate: the corner map sits idle while you stand still, and busy
   cities and raids cost less.
 

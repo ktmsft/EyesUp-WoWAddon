@@ -1000,26 +1000,19 @@ local function buildCuePage()
     local p, content = makeScrollPage("EyesUpOptionsCue",
         "The center-screen icon, node types, and the filter list.")
 
-    -- What IS the cue, and why does it exist? A short paragraph, because someone
-    -- landing here from the HUD page won't know.
+    -- What IS the cue? One line, for someone arriving from the HUD page. The
+    -- rest -- how far it reaches, why guesses are faint -- is in the README and
+    -- in the note under "Show guesses", where it's needed.
     local intro = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     intro:SetPoint("TOPLEFT", 16, -54)
     intro:SetWidth(624)
     intro:SetJustifyH("LEFT")
-    intro:SetText(
-        "The |cffffd100cue|r is a small icon near the middle of your screen that "
-        .. "fades in when a node you care about is within reach, with an arrow at "
-        .. "it -- so you keep your eyes on the world, not the minimap. It's the "
-        .. "original Eyes Up, and unlike the HUD it doesn't touch your minimap, so "
-        .. "you can run either, or both. It reaches only as far as the game will "
-        .. "confirm a node is really there (~15-25 yards) unless you turn on "
-        .. "guesses.\n\n"
-        .. "Below: what it's allowed to mention, how it looks, and -- in the filter "
-        .. "list -- exactly which species should bother you.")
+    intro:SetText("A small icon near the middle of your screen that points at the "
+        .. "nearest node you want. Runs with or without the HUD.")
 
     -- ---- column 1: the cue and its sound ------------------------------------
     local L = CreateFrame("Frame", nil, content)
-    L:SetPoint("TOPLEFT", 16, -128)
+    L:SetPoint("TOPLEFT", 16, -88)
     L:SetWidth(220)
 
     local y = 0
@@ -1075,7 +1068,7 @@ local function buildCuePage()
     place(makeCheck(L, "Square icon",
         function() return NS.db.cueSquareIcon end,
         function(v) NS.db.cueSquareIcon = v end), 26)
-    place(makeCheck(L, "Color border by node type",
+    place(makeCheck(L, "Color border and arrow by type",
         function() return NS.db.cueBorderTypeColor end,
         function(v) NS.db.cueBorderTypeColor = v end), 26)
     -- Icon source: the dropped item, the profession symbol, or your own art. See
@@ -1109,7 +1102,7 @@ local function buildCuePage()
 
     -- ---- column 2: what it looks like ---------------------------------------
     local M = CreateFrame("Frame", nil, content)
-    M:SetPoint("TOPLEFT", 250, -128)
+    M:SetPoint("TOPLEFT", 250, -88)
     M:SetWidth(200)
 
     local my = 0
@@ -1217,19 +1210,19 @@ local function buildCuePage()
 
     -- ---- column 3: the things you've found ----------------------------------
     local Rlabel = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    Rlabel:SetPoint("TOPLEFT", 470, -130)
+    Rlabel:SetPoint("TOPLEFT", 470, -90)
     Rlabel:SetText("Node filters")
 
     local list = CreateFrame("Frame", nil, content)
-    list:SetPoint("TOPLEFT", 470, -148)
+    list:SetPoint("TOPLEFT", 470, -108)
     list:SetSize(170, 1)      -- rebuildNodeList grows it
     Options.list = list
 
     -- The filter list lives on THIS page, so its scroll bookkeeping points here.
     -- The page is as tall as its tallest column; the list moves, so recompute on
-    -- every rebuild rather than measuring once. (128 = where the columns start,
+    -- every rebuild rather than measuring once. (88 = where the columns start,
     -- below the title, subtitle and the intro paragraph.)
-    local COL_TOP = 128
+    local COL_TOP = 88
     local staticH = math.max(COL_TOP + (-y) + 34, COL_TOP + (-my))
     function Options.UpdateHeight()
         local h = math.max(staticH, COL_TOP + 20 + list:GetHeight())

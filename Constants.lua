@@ -482,7 +482,7 @@ NS.defaults = {
     cueSquareIcon    = true,    -- crop the stock bevel; make it a clean square
     cueBorderSize    = 1,       -- border thickness in px; 0 = none
 
-    -- Wear the node's color as a border.
+    -- Wear the node's color as a border, and on the arrow.
     --
     -- Once the cue is showing real item art, the border is the ONLY thing left
     -- that can tell you what kind of node it is -- you can't tint a herb's icon
