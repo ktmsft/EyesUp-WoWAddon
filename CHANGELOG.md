@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Track by expansion.** Under *What to track → By expansion*, switch a gathering
+  type off in one expansion's zones, like ore in Midnight but not in Battle for
+  Azeroth. The HUD and the cue both follow it.
 - Lighter on your frame rate: the corner map sits idle while you stand still, and busy
   cities and raids cost less.
 

@@ -1329,13 +1329,17 @@ end
 -- everything else -- Mailbox, Auctioneer, Track Beasts, quests -- defaults OFF.
 -- See Hud.TrackWanted. The options page shows a checkbox for every one of them.
 -- ---------------------------------------------------------------------------
+-- `node` ties each category to the cue's node type, which is what the
+-- per-expansion switches (db.zoneOff) are keyed by.
 local TRACK_CATEGORIES = {
-    { key = "herbs",    spell = 2383,  words = { "herb" } },
-    { key = "minerals", spell = 2580,  words = { "mineral", "ore" } },
-    { key = "lumber",   spell = 1256697, words = { "lumber", "timber", "logging" } },
-    { key = "fish",     spell = 43308, words = { "fish" } },
-    { key = "treasure", spell = 2481,  words = { "treasure" } },
+    { key = "herbs",    node = "HERB",     spell = 2383,  words = { "herb" } },
+    { key = "minerals", node = "MINE",     spell = 2580,  words = { "mineral", "ore" } },
+    { key = "lumber",   node = "LUMBER",   spell = 1256697, words = { "lumber", "timber", "logging" } },
+    { key = "fish",     node = "FISHING",  spell = 43308, words = { "fish" } },
+    { key = "treasure", node = "TREASURE", spell = 2481,  words = { "treasure" } },
 }
+local CATEGORY_NODE = {}
+for _, c in ipairs(TRACK_CATEGORIES) do CATEGORY_NODE[c.key] = c.node end
 
 -- Which category is this tracking type, or nil for "not gathering".
 local function trackCategory(name, spellID)
@@ -1412,6 +1416,10 @@ function applyTracking()
             if was[key] == nil then was[key] = is end
             local cat = trackCategory(name, spellID)
             local want = Hud.TrackWanted(key, cat)
+            -- Ticked, but switched off for this expansion's zones.
+            if want and cat and NS.Data.TypeOffHere(CATEGORY_NODE[cat]) then
+                want = false
+            end
             if want ~= is then
                 C_Minimap.SetTracking(i, want)
             end
@@ -1559,6 +1567,9 @@ local trackingDirty = true        -- ApplyLook applies it on Enable; this is the
 -- as a pass with nothing left to do.
 local trackWatch = CreateFrame("Frame")
 trackWatch:RegisterEvent("MINIMAP_UPDATE_TRACKING")
+-- A new zone can be a new expansion, and db.zoneOff may want different tracking.
+trackWatch:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+trackWatch:RegisterEvent("PLAYER_ENTERING_WORLD")
 trackWatch:SetScript("OnEvent", function() trackingDirty = true end)
 
 function startPatrol()

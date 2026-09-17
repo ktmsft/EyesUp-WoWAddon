@@ -293,11 +293,7 @@ Options.SyncOverlay = Options.SyncLayout   -- the old name, kept for old callers
 local headerPool, rowPool = {}, {}
 
 -- Expansion index -> display name, for the second level of the filter tree.
-local function expacName(e)
-    if e == nil or e < 0 then return "Other" end
-    if e == 0 then return "Classic" end
-    return _G["EXPANSION_NAME" .. e] or ("Expansion " .. tostring(e))
-end
+local expacName = NS.ExpansionName
 
 local function getHeader(content, i)
     local h = headerPool[i]
@@ -451,6 +447,109 @@ local function getTrackCB(parent, i)
     return cb
 end
 
+-- ---- by expansion: the same gathering types, zone by zone -------------------
+--
+-- A grid: a row per gathering type, a column per expansion, ticked = shown in that
+-- expansion's zones. It's how "mining in Midnight but not in Battle for Azeroth"
+-- gets said. Writes db.zoneOff; the HUD's tracking and the cue both read it. Built
+-- into the track list's container, from pools, because rebuildTrackList reflows.
+local zoneGrid = { cells = {}, heads = {}, rows = {} }
+
+local function zoneFont(pool, i, parent, template)
+    local fs = pool[i]
+    if not fs then
+        fs = parent:CreateFontString(nil, "OVERLAY", template)
+        pool[i] = fs
+    end
+    return fs
+end
+
+-- Lays the grid out from y downward and returns the y below it.
+local function buildZoneGrid(container, y)
+    local LABELW, COLW, ROWH = 90, 44, 22
+    local db = NS.db
+
+    for i, e in ipairs(NS.ExpansionOrder) do
+        local head = zoneGrid.heads[i]
+        if not head then
+            head = CreateFrame("Frame", nil, container)
+            head:SetSize(COLW, 16)
+            head.text = head:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+            head.text:SetAllPoints()
+            head:EnableMouse(true)
+            head:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                GameTooltip:SetText(expacName(self.expac))
+                GameTooltip:Show()
+            end)
+            head:SetScript("OnLeave", GameTooltip_Hide)
+            zoneGrid.heads[i] = head
+        end
+        head.expac = e
+        head.text:SetText(NS.ExpansionShort[e])
+        head:ClearAllPoints()
+        head:SetPoint("TOPLEFT", container, "TOPLEFT", LABELW + (i - 1) * COLW, y)
+        head:Show()
+    end
+    y = y - 18
+
+    local n = 0
+    for r, nType in ipairs(NS.NodeTypeOrder) do
+        local label = zoneFont(zoneGrid.rows, r, container, "GameFontHighlightSmall")
+        label:ClearAllPoints()
+        label:SetPoint("TOPLEFT", container, "TOPLEFT", 4, y - 5)
+        label:SetText(NS.NodeTypeLabel[nType] or nType)
+        label:Show()
+
+        for i, e in ipairs(NS.ExpansionOrder) do
+            n = n + 1
+            local cb = zoneGrid.cells[n]
+            if not cb then
+                cb = CreateFrame("CheckButton", nil, container, "UICheckButtonTemplate")
+                cb:SetSize(20, 20)
+                zoneGrid.cells[n] = cb
+            end
+            cb:ClearAllPoints()
+            cb:SetPoint("TOPLEFT", container, "TOPLEFT", LABELW + (i - 1) * COLW + 12, y)
+            local off = db.zoneOff[nType]
+            cb:SetChecked(not (off and off[e]))
+            cb:SetScript("OnClick", function(self)
+                NS.Data.SetZoneOff(nType, e, not self:GetChecked())
+            end)
+            cb:Show()
+        end
+        y = y - ROWH
+    end
+    return y - 4
+end
+
+local function hideZoneGrid()
+    for _, f in ipairs(zoneGrid.cells) do f:Hide() end
+    for _, f in ipairs(zoneGrid.heads) do f:Hide() end
+    for _, f in ipairs(zoneGrid.rows) do f:Hide() end
+end
+
+-- A fold header: "+ text" / "- text", reused across rebuilds.
+local function foldButton(key, container, y, expanded, text, onClick)
+    local ex = Options[key]
+    if not ex then
+        ex = CreateFrame("Button", nil, container)
+        ex:SetSize(300, 18)
+        ex.text = ex:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        ex.text:SetPoint("LEFT", 2, 0)
+        ex:SetHighlightFontObject("GameFontHighlightSmall")
+        Options[key] = ex
+    end
+    ex:SetParent(container)
+    ex:ClearAllPoints()
+    ex:SetPoint("TOPLEFT", container, "TOPLEFT", 0, y)
+    ex.text:SetText((expanded and "|cffffd100-|r " or "|cffffd100+|r ")
+        .. "|cff888888" .. text .. "|r")
+    ex:SetScript("OnClick", onClick)
+    ex:Show()
+    return y - 22
+end
+
 function Options.rebuildTrackList()
     local container = Options.hudTrackList
     if not (container and NS.db and NS.Hud) then return end
@@ -483,28 +582,22 @@ function Options.rebuildTrackList()
     for _, t in ipairs(gather) do checkbox(t) end
     if col ~= 0 then col = 0; y = y - ROWH end        -- finish the row
 
-    if #other > 0 then
-        local ex = Options.hudExpander
-        if not ex then
-            ex = CreateFrame("Button", nil, container)
-            ex:SetSize(300, 18)
-            ex.text = ex:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-            ex.text:SetPoint("LEFT", 2, 0)
-            ex:SetHighlightFontObject("GameFontHighlightSmall")
-            Options.hudExpander = ex
-        end
-        ex:SetParent(container)
-        ex:ClearAllPoints()
-        ex:SetPoint("TOPLEFT", container, "TOPLEFT", 0, y)
-        local expanded = db.hudTrackExpanded
-        ex.text:SetText((expanded and "|cffffd100-|r " or "|cffffd100+|r ")
-            .. "|cff888888Everything else (" .. #other .. ")|r")
-        ex:SetScript("OnClick", function()
-            db.hudTrackExpanded = not db.hudTrackExpanded
+    y = foldButton("zoneExpander", container, y, db.zoneExpanded, "By expansion",
+        function()
+            db.zoneExpanded = not db.zoneExpanded
             Options.rebuildTrackList()
         end)
-        ex:Show()
-        y = y - 22
+    hideZoneGrid()
+    if db.zoneExpanded then y = buildZoneGrid(container, y) end
+
+    if #other > 0 then
+        local expanded = db.hudTrackExpanded
+        y = foldButton("hudExpander", container, y, expanded,
+            "Everything else (" .. #other .. ")",
+            function()
+                db.hudTrackExpanded = not db.hudTrackExpanded
+                Options.rebuildTrackList()
+            end)
 
         if expanded then
             for _, t in ipairs(other) do checkbox(t) end

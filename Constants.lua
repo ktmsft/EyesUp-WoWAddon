@@ -233,6 +233,93 @@ NS.IconCrop = 0.08
 -- here, something is unusual -- it isn't meant to be reachable.
 NS.FALLBACK_ZONE_YARDS = 1000
 
+-- -----------------------------------------------------------------------------
+-- Which expansion is this zone?  UPDATE THIS EVERY EXPANSION.
+--
+-- The client has no API for it, so it's written down. Keys are uiMapIDs, values
+-- are expansion indices (0 Classic ... 11 Midnight -- the same numbers as
+-- Species.lua's expac and Blizzard's EXPANSION_NAMEn).
+--
+-- Data.ExpansionAt walks from the map you're on UP through its parents and takes
+-- the first hit, so a zone entry beats its continent's. That's how Mount Hyjal
+-- (Cataclysm) wins over Kalimdor (Classic). Continents do most of the work; zones
+-- are listed only where they disagree with their continent, or where they may not
+-- sit under it.
+--
+-- A map that walks off the top without a hit is "unknown", and the per-expansion
+-- switches simply don't apply there -- tracking stays as ticked. Better than
+-- guessing. /eu zone prints the chain, which is how to find a missing ID.
+-- -----------------------------------------------------------------------------
+NS.ZoneExpansion = {
+    -- Classic
+    [12]   = 0,   -- Kalimdor
+    [13]   = 0,   -- Eastern Kingdoms
+    -- The Burning Crusade
+    [101]  = 1,   -- Outland
+    [94]   = 1,   -- Eversong Woods (the old one)
+    [95]   = 1,   -- Ghostlands
+    [97]   = 1,   -- Azuremyst Isle
+    [106]  = 1,   -- Bloodmyst Isle
+    [122]  = 1,   -- Isle of Quel'Danas
+    -- Wrath of the Lich King
+    [113]  = 2,   -- Northrend
+    -- Cataclysm: all of it sits on the old continents, so zone by zone.
+    [198]  = 3,   -- Mount Hyjal
+    [207]  = 3,   -- Deepholm
+    [241]  = 3,   -- Twilight Highlands
+    [249]  = 3,   -- Uldum
+    [203]  = 3,   -- Vashj'ir
+    [201]  = 3,   -- Kelp'thar Forest
+    [204]  = 3,   -- Abyssal Depths
+    [205]  = 3,   -- Shimmering Expanse
+    [244]  = 3,   -- Tol Barad
+    [245]  = 3,   -- Tol Barad Peninsula
+    -- Mists of Pandaria
+    [424]  = 4,   -- Pandaria
+    -- Warlords of Draenor
+    [572]  = 5,   -- Draenor
+    -- Legion
+    [619]  = 6,   -- Broken Isles
+    [905]  = 6,   -- Argus
+    -- Battle for Azeroth
+    [875]  = 7,   -- Zandalar
+    [876]  = 7,   -- Kul Tiras
+    [1355] = 7,   -- Nazjatar
+    [1462] = 7,   -- Mechagon
+    -- Shadowlands
+    [1550] = 8,   -- The Shadowlands
+    -- Dragonflight
+    [1978] = 9,   -- Dragon Isles
+    [2133] = 9,   -- Zaralek Cavern
+    [2200] = 9,   -- Emerald Dream
+    -- The War Within
+    [2274] = 10,  -- Khaz Algar
+    [2346] = 10,  -- Undermine
+    [2369] = 10,  -- Siren Isle
+    [2371] = 10,  -- K'aresh
+    -- Midnight. Listed by zone until the continent's ID is confirmed in-client
+    -- (/eu zone in any of them prints it).
+    [2395] = 11,  -- Eversong Woods
+    [2437] = 11,  -- Zul'Aman
+    [2413] = 11,  -- Harandar
+    [2405] = 11,  -- Voidstorm
+}
+
+-- Newest first, to match the filter tree. Short names, because they head a grid
+-- of narrow columns; the tooltip has the long one.
+NS.ExpansionOrder = { 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0 }
+NS.ExpansionShort = {
+    [0] = "Classic", [1] = "TBC",  [2] = "WotLK", [3] = "Cata",
+    [4] = "MoP",     [5] = "WoD",  [6] = "Legion", [7] = "BfA",
+    [8] = "SL",      [9] = "DF",   [10] = "TWW",   [11] = "MID",
+}
+
+function NS.ExpansionName(e)
+    if e == nil or e < 0 then return "Other" end
+    if e == 0 then return "Classic" end
+    return _G["EXPANSION_NAME" .. e] or NS.ExpansionShort[e] or ("Expansion " .. tostring(e))
+end
+
 -- The little "hey" sound. Off by default (see NS.defaults.soundEnabled).
 -- Fall down the list instead of assuming: SOUNDKIT entries do get retired
 -- between builds, and Cue.lua just stays quiet if we end up with nothing.
@@ -599,6 +686,14 @@ NS.defaults = {
     -- WoW's own tracking menu. See Hud.TrackWanted.
     hudTrackList     = {},
     hudTrackExpanded = false,   -- options: is the full (non-gathering) list unfolded
+
+    -- Gathering types switched OFF in one expansion's zones:
+    --   zoneOff[nodeType][expac] = true
+    -- Empty means on everywhere. Mining in Midnight but not in Battle for Azeroth is
+    -- zoneOff.MINE[7] = true. Applies to the HUD's tracking and to the cue alike --
+    -- "don't show me ore here" means both. See Data.TypeOffHere.
+    zoneOff          = {},
+    zoneExpanded     = false,   -- options: is the by-expansion grid unfolded
 
     hudSize          = 400,     -- pixels across
     hudX             = 0,       -- offset from screen center

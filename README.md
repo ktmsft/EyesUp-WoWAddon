@@ -37,6 +37,10 @@ herbs are; it's showing the tracking WoW already draws, just not in the corner.
   Gathering is on; mailboxes, auctioneers, quest markers and the rest are off. While
   the HUD is up these **override** your normal tracking, then hand it back when it
   comes down.
+- **…and where it shows.** Unfold **By expansion** under that list to switch a type
+  off in one expansion's zones. For example, ore in Midnight but not in Battle for
+  Azeroth. The cue follows the same switches. `/eu zone` shows which expansion
+  Eyes Up thinks you're in. A zone it doesn't recognise switches nothing off.
 - **A real map goes in the corner.** There's only one minimap, so tick **Map in the
   corner** and a live map — roads, your position — fills the hole it left. **Corner
   map opacity** (`/eu mapalpha`) turns it down if you'd rather it sat quietly

@@ -1374,6 +1374,37 @@ SlashCmdList.EYESUP = function(msg)
             NS.Print("|cff888888gathermate = a node has BEEN here. Not that one is here now.|r")
         end
 
+    elseif cmd == "zone" then
+        -- Which expansion does Eyes Up think this is, and how did it get there?
+        -- The chain is the point: a zone that comes back "unknown" names the IDs
+        -- that NS.ZoneExpansion is missing.
+        local mapID = C_Map.GetBestMapForUnit("player")
+        if not mapID then
+            NS.Print("can't tell where you are.")
+        else
+            local chain, id, guard = {}, mapID, 0
+            while id and id > 0 and guard < 20 do
+                local info = C_Map.GetMapInfo(id)
+                local hit = NS.ZoneExpansion[id]
+                chain[#chain + 1] = ("%s (%d)%s"):format(info and info.name or "?", id,
+                    hit and (" |cff66ff66=" .. NS.ExpansionShort[hit] .. "|r") or "")
+                if hit then break end
+                id = info and info.parentMapID
+                guard = guard + 1
+            end
+            local e = Data.ExpansionAt(mapID)
+            NS.Printf("zone: %s", e and NS.ExpansionName(e)
+                or "|cffffcc00unknown|r -- nothing is switched off here")
+            print("  " .. table.concat(chain, " > "))
+            local off = {}
+            for _, t in ipairs(NS.NodeTypeOrder) do
+                if Data.TypeOffHere(t) then off[#off + 1] = NS.NodeTypeLabel[t] end
+            end
+            if #off > 0 then
+                print("  off here: " .. table.concat(off, ", "))
+            end
+        end
+
     elseif cmd == "debug" then
         NS.db.debug = not NS.db.debug
         NS.Print("debug " .. (NS.db.debug and "on" or "off"))
@@ -1399,6 +1430,7 @@ SlashCmdList.EYESUP = function(msg)
         print("  |cffffff00/eu seed|r <on|off>   use GatherMate2_Data's node map, if installed")
         print("  |cffffff00/eu softtarget|r <on|off>  the setting the cue needs to confirm a node")
         print("  |cffffff00/eu near|r            what the cue can see right now, and why")
+        print("  |cffffff00/eu zone|r            which expansion this zone counts as")
         print("  |cffffff00/eu vignettes|r       what the game is showing us, and what we make of it")
         print("  |cffffff00/eu mode|r <m>        cue | radar | both")
         print("  |cffffff00/eu priority|r <type> low/normal/high")

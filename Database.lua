@@ -45,6 +45,64 @@ function Data.GetPlayerPosition()
 end
 
 -- ---------------------------------------------------------------------------
+-- Which expansion am I in?
+--
+-- Walks from the map up through its parents to the first one NS.ZoneExpansion
+-- knows. Nil when none of them is listed -- and nil switches nothing off.
+-- Cached per map; the table doesn't change while you play.
+-- ---------------------------------------------------------------------------
+local expacCache = {}
+local NONE = -1
+
+function Data.ExpansionAt(mapID)
+    if not mapID then return nil end
+    local e = expacCache[mapID]
+    if e == nil then
+        e = NONE
+        local id, guard = mapID, 0
+        while id and id > 0 and guard < 20 do
+            local hit = NS.ZoneExpansion[id]
+            if hit then e = hit; break end
+            local info = C_Map.GetMapInfo(id)
+            id = info and info.parentMapID
+            guard = guard + 1
+        end
+        expacCache[mapID] = e
+    end
+    if e == NONE then return nil end
+    return e
+end
+
+-- Where you are, remembered between zone changes. Data.IsVisible asks this for
+-- every node, every tick, so it must not walk the map tree each time.
+local hereMap, hereExpac
+
+function Data.ExpansionHere()
+    local mapID = C_Map.GetBestMapForUnit("player")
+    if mapID ~= hereMap then
+        hereMap = mapID
+        hereExpac = Data.ExpansionAt(mapID)
+    end
+    return hereExpac, hereMap
+end
+
+-- Has the player switched this gathering type off in this expansion's zones?
+function Data.TypeOffHere(nodeType)
+    local off = NS.db and NS.db.zoneOff and NS.db.zoneOff[nodeType]
+    if not (off and next(off)) then return false end
+    local e = Data.ExpansionHere()
+    return e ~= nil and off[e] == true
+end
+
+function Data.SetZoneOff(nodeType, expac, isOff)
+    local db = NS.db
+    if not db then return end
+    db.zoneOff[nodeType] = db.zoneOff[nodeType] or {}
+    db.zoneOff[nodeType][expac] = isOff and true or nil
+    if NS.Hud and NS.Hud.IsActive() then NS.Hud.ApplyLook() end
+end
+
+-- ---------------------------------------------------------------------------
 -- How big is this zone, actually?
 --
 -- Map coordinates are 0..1 across the zone, so a "distance" in them is
@@ -266,6 +324,7 @@ function Data.IsVisible(nodeType, id)
     local db = NS.db
     if not db then return true end
     if not db.typeEnabled[nodeType] then return false end
+    if Data.TypeOffHere(nodeType) then return false end
     if id ~= nil then
         local f = db.nodeFilter[nodeType]
         if f and f[id] == false then return false end
