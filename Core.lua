@@ -762,8 +762,8 @@ function whatsNew()  -- assigns the local declared at the top
     if seen == now then return end
 
     NS.Printf("|cff66ff66what's new in %s|r", now)
-    print("  The cue's arrow turns smoothly with your camera, and it's easier to see.")
-    print("  Your minimap rotation and tracking always come back when the HUD lets go.")
+    print("  Turn gathering off by expansion: |cffffff00/eu|r, What to track, By expansion.")
+    print("  The cue's arrow now wears the node's colour.")
     print("  |cffffff00/eu|r for the options. This won't show again.")
 end
 

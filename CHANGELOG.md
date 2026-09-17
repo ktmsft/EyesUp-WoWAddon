@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 — 2026-09-17
 
 - **Track by expansion.** Under *What to track → By expansion*, switch a gathering
   type off in one expansion's zones, like ore in Midnight but not in Battle for

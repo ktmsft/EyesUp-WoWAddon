@@ -17,6 +17,7 @@ Tired of staring at the minimap while you farm? 👁️ Eyes Up takes your minim
 🎨 Wears your skin: running SexyMap or another minimap addon? The corner map wears its border, not a generic one, so your UI still looks like your UI.
 🎯 Lightweight Cue system: prefer minimal? A small icon with a directional arrow near screen center points you to nearby nodes without a full HUD.
 🌿⛏️🎣 Tracks every gathering type: herbs, ore, fishing, lumber, and treasure — filter by profession, expansion, or specific item types.
+🌍 Per-expansion tracking: ore in Midnight but not in Battle for Azeroth? Switch any gathering type off in one expansion's zones, for the HUD and the cue alike.
 🏙️ Smart auto-hide: automatically turns off in cities, dungeons, raids, and PvP — and, if you want, the moment a fight starts. Stays active in Delves so it's there only when you're gathering.
 👥 Warband or per-character settings: share your setup across your whole warband or tune it per character, with keybind toggles for the HUD.
 ⌨️ Eight simple commands: `/eu on`, `/eu move`, `/eu size`, `/eu blips` — everything else lives on the options page.
