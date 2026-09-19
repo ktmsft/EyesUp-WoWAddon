@@ -618,75 +618,23 @@ end
 -- is drawn around the CLUSTER, and what we've put in the middle of it is not the
 -- minimap any more.
 --
--- WE DO NOT TYPE AN ART PATH. Two reasons, and the first is in Constants.lua: WoW
--- gives Lua no way to ask whether a texture file exists, so a wrong path is a
--- silently blank frame that no code here can detect or apply back from. And a
--- hardcoded name is a bet on the next patch besides.
+-- If a minimap addon is dressing the map, we wear its border (see below). If not,
+-- we draw our own ring, textures\RING.tga.
 --
--- So the art is DISCOVERED, and only ever something we've checked:
+-- It used to borrow Blizzard's instead: scan the minimap for a ring, then try two
+-- atlas names, then an old file. On live that chain came up empty and the corner
+-- sat unframed. Our own file ships with the addon, so there's nothing for a patch
+-- to rename out from under us.
 --
---   1. Whatever the live minimap is actually wearing. It's a texture on a frame we
---      can walk, so we read its atlas (or file) and its size straight off the UI.
---      Whatever this client -- or a UI suite -- put around the minimap is what goes
---      around the corner map, which is a better definition of "native" than any
---      name typed here could be.
---   2. A named atlas, but only one C_Texture.GetAtlasInfo confirms this client has.
---      That call returns nil for a name it's never heard of, which is exactly the
---      existence check plain files don't get -- so a wrong guess in the list below
---      costs nothing, it simply isn't picked.
---   3. One old, stable FILE, last, and flagged as the one thing here we cannot
---      check. A missing file draws nothing and says nothing, so this is the only
---      step that can fail silently -- which is why it's last and why /eu art
---      names it as unverified rather than letting it look like a success.
---
--- /eu art prints all of it -- what the minimap is wearing, and which of the
--- candidates this client actually has -- so pinning a better one is a look, not a
--- guessing game.
+-- The ring's inner edge is drawn at 0.86 of the texture's radius, so drawing it at
+-- 1.12x the map tucks that edge a little inside the map's rim, which hides the
+-- map's soft edge. 1.12 was set by eye in game. Rebuild the art and this number
+-- moves with it. /eu border still tunes it without a code change.
 -- ===========================================================================
-local borderArt                  -- { atlas=|file=, ratio= } once we've worked it out
-local borderScanned = false
-
--- Names worth asking about. Not a list of things we believe are there -- a list of
--- things it is free to ASK about, because every one is verified before use.
---
--- The first entry is not a guess. It's what /eu art found on a 12.1 client: the
--- minimap's own ring is `UI-HUD-Minimap-Frame`, a region of the Minimap itself,
--- overhanging it by 1.09x. Four plausible-looking *-Border spellings were asked
--- about on that same client and every one came back unknown -- which is the whole
--- argument for verifying rather than typing a path and hoping.
---
--- The ratio is carried with the name because we can't measure it reliably at
--- runtime: by the time Corner runs, the HUD has already resized the Minimap, so
--- anything anchored to it measures against the wrong thing. 1.09 is what it reports
--- against an untouched map, and /eu border tunes it without a code change.
-local BORDER_ATLASES = {
-    { "UI-HUD-Minimap-Frame", 1.09 },   -- measured, 12.1
-    { "UI-HUD-Minimap-Border", 1.09 },  -- kept in case a later patch renames it back
+local borderArt = {
+    file  = "Interface\\AddOns\\" .. addonName .. "\\textures\\RING",
+    ratio = 1.12,
 }
-
--- The last resort, and the only unverifiable thing in this file.
---
--- Interface\Minimap\MiniMap-TrackingBorder is an old, stable, round border, and it
--- has been in the client forever. But it is a FILE, not an atlas, so there is no
--- GetAtlasInfo to ask -- which is the exact hole described at the top of
--- Constants.lua: a missing file draws nothing and reports nothing, and no code here
--- can tell that apart from success.
---
--- Two consequences, both handled rather than hoped past. It goes LAST, so it only
--- runs on a client where nothing verifiable was found. And /eu art says out loud
--- that it's unverified, so "the corner came up unframed" has an answer waiting
--- instead of being a mystery.
---
--- It is also a border drawn for the small tracking BUTTON, not for a map, so its
--- overhang is a starting point rather than a measurement. /eu border tunes it.
-local BORDER_FILE = { file = "Interface\\Minimap\\MiniMap-TrackingBorder", ratio = 1.4,
-                      unverified = true }
-
-local function verifiedAtlas(name)
-    if not (C_Texture and C_Texture.GetAtlasInfo) then return nil end
-    local ok, info = pcall(C_Texture.GetAtlasInfo, name)
-    return (ok and info) and name or nil
-end
 
 -- The art on a Texture, whichever way it was set.
 local function artOf(t)
@@ -695,68 +643,6 @@ local function artOf(t)
     local f = t.GetTexture and t:GetTexture()
     if type(f) == "string" then return nil, f end
     return nil, nil
-end
-
--- Walk the minimap's furniture looking for something ring-shaped. "Ring-shaped" is
--- judged by NAME (its art says border/ring/circle) and by SIZE (about as wide as the
--- map, give or take the overhang a border has by definition). Both, not either: the
--- cluster is full of textures that are one or the other.
-local function scanForBorder(refSize)
-    if not refSize or refSize <= 0 then return nil end
-
-    local best
-    local function look(f, depth)
-        if not f or depth > 2 or not f.GetRegions then return end
-        for _, r in ipairs({ f:GetRegions() }) do
-            if r.GetObjectType and r:GetObjectType() == "Texture" then
-                local atlas, file = artOf(r)
-                -- "frame" is in here because of what /eu art found: the stock ring
-                -- is called UI-HUD-Minimap-Frame, and a matcher looking only for
-                -- "border" walked straight past the one texture it was written to
-                -- find. The size window below is what keeps that word honest.
-                local name = (atlas or file or ""):lower()
-                if name:find("border") or name:find("ring") or name:find("circle")
-                   or name:find("frame") then
-                    local w = r:GetWidth() or 0
-                    local ratio = w / refSize
-                    -- A border is never much smaller than what it borders, and never
-                    -- twice its size. Outside that it's a bar, a badge or a backdrop.
-                    if ratio >= 0.9 and ratio <= 1.8 then
-                        if not best or ratio < best.ratio then
-                            best = { atlas = atlas, file = file, ratio = ratio }
-                        end
-                    end
-                end
-            end
-        end
-        if f.GetChildren then
-            for _, c in ipairs({ f:GetChildren() }) do look(c, depth + 1) end
-        end
-    end
-
-    look(_G.MinimapCluster, 0)
-    look(_G.Minimap, 0)
-    return best
-end
-
--- Decided once per session, because the answer can't change without a reload and
--- the scan is a tree walk we'd otherwise be doing twice a second.
-local function resolveBorderArt(refSize)
-    if borderScanned then return borderArt end
-    borderScanned = true
-
-    borderArt = scanForBorder(refSize)
-    if borderArt then return borderArt end
-
-    for _, cand in ipairs(BORDER_ATLASES) do
-        if verifiedAtlas(cand[1]) then
-            borderArt = { atlas = cand[1], ratio = cand[2] }
-            return borderArt
-        end
-    end
-
-    borderArt = BORDER_FILE     -- unverifiable, and labelled as such. See above.
-    return borderArt
 end
 
 function ensureBorder(tray)
@@ -772,15 +658,6 @@ function ensureBorder(tray)
     -- Blizzard's ring -- it's the look you chose, and putting the stock frame around
     -- the corner of a skinned UI is worse than leaving it bare.
     local recipes = collectSuiteBorder()
-
-    local art
-    if not recipes then
-        art = resolveBorderArt(tray:GetWidth())
-        if not art then
-            if borderHolder then borderHolder:Hide() end
-            return
-        end
-    end
 
     -- IT NEEDS A FRAME OF ITS OWN, not a texture on the tray.
     --
@@ -813,16 +690,9 @@ function ensureBorder(tray)
     hideSuiteBorder()
     borderTex:Show()
 
-    if art.atlas then
-        -- SetAtlas and nothing else. No SetTexCoord after it, ever: the atlas has
-        -- already applied its own offset and scale, and adding coordinates on top
-        -- applies them twice. That one cost a fortnight elsewhere.
-        borderTex:SetAtlas(art.atlas, false)
-    else
-        borderTex:SetTexture(art.file)
-    end
+    borderTex:SetTexture(borderArt.file)
 
-    local scale = tonumber(db.cornerBorderScale) or art.ratio or 1.18
+    local scale = tonumber(db.cornerBorderScale) or borderArt.ratio
     local size = tray:GetWidth() * scale
     borderHolder:ClearAllPoints()
     borderHolder:SetSize(size, size)
@@ -983,7 +853,7 @@ function Corner.BorderScale()
     local db = NS.db
     local override = db and tonumber(db.cornerBorderScale)
     if override then return override end
-    return (borderArt and borderArt.ratio) or 1.09
+    return borderArt.ratio
 end
 
 -- /eu art -- what the minimap is wearing, and what this client has to offer.
@@ -1057,30 +927,13 @@ function Corner.ArtReport()
                 math.floor(rec.w or 0), math.floor(rec.h or 0),
                 tostring(s.blendMode or "ADD"), s.a or 1)
         end
-        NS.Print("  |cff888888The stock ring isn't used at all while this is true, so "
+        NS.Print("  |cff888888Our own ring isn't used at all while this is true, so "
             .. "nothing below applies.|r")
         return
     end
 
-    NS.Print("no minimap addon border found; using the stock ring.")
-    NS.Print("candidate atlases:")
-    for _, cand in ipairs(BORDER_ATLASES) do
-        NS.Printf("  %-28s %s", cand[1],
-            verifiedAtlas(cand[1]) and "|cff66ff66this client has it|r" or "|cff888888unknown|r")
-    end
-    NS.Printf("  %-28s |cffffcc00can't be checked|r (a file, not an atlas)", BORDER_FILE.file)
-
-    borderScanned = false                      -- so this re-decides after a look
-    local art = resolveBorderArt(ref)
-    if not art then
-        NS.Print("using: |cffffcc00nothing|r -- the corner stays unframed.")
-    else
-        NS.Printf("using: |cff66ff66%s|r at %.2fx%s",
-            art.atlas and ("@" .. art.atlas) or art.file, art.ratio,
-            art.unverified
-                and "  |cffffcc00-- unverified. If the corner looks unframed, this file isn't there.|r"
-                or "")
-    end
+    NS.Printf("no minimap addon border found; using our ring, |cff66ff66%s|r at %.2fx.",
+        borderArt.file, Corner.BorderScale())
 end
 
 -- ---------------------------------------------------------------------------

@@ -921,7 +921,7 @@ local function buildHudPage()
     -- This tickbox governs somebody else's artwork now, not just ours: with a
     -- minimap addon installed, unticking takes ITS border away too. Unsaid, that
     -- reads as Eyes Up having broken the skin.
-    noteR("Wears your minimap addon's border if you have one, the game's own if not. "
+    noteR("Wears your minimap addon's border if you have one, a gold ring if not. "
         .. "Unticking leaves the corner bare either way.", 34)
 
     -- Starts wherever the art itself says, so the slider's handle is where the frame

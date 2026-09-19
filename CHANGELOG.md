@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The corner map gets a gold ring around it again when you have no minimap addon.
+
 ## 1.4.0 — 2026-09-17
 
 - **Track by expansion.** Under *What to track → By expansion*, switch a gathering

@@ -45,9 +45,8 @@ herbs are; it's showing the tracking WoW already draws, just not in the corner.
   corner** and a live map — roads, your position — fills the hole it left. **Corner
   map opacity** (`/eu mapalpha`) turns it down if you'd rather it sat quietly
   behind the rest of your UI; your position arrow stays at full strength either way.
-  It's framed like the minimap too — it wears whatever art your minimap wears, and
-  draws nothing at all rather than something wrong if your client has none it can
-  use. `/eu art` says which.
+  It's framed like the minimap too — it wears your minimap addon's border if you
+  have one, and a gold ring of its own if not. `/eu art` says which.
 - **It steps aside while you're fighting**, if you want. Tick *Step aside while I'm
   fighting* (`/eu combat on`) and the HUD drops the moment a fight starts and comes
   back when it ends — a hundred yards of herb markers across your screen is not what

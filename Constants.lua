@@ -800,17 +800,15 @@ NS.defaults = {
     -- A frame around the corner map, so it reads as part of the UI rather than a
     -- hole with a map in it.
     --
-    -- The art is never named here. It's discovered at runtime -- what the live
-    -- minimap is wearing first, then an atlas this client is asked about and
-    -- confirms, and if neither, nothing at all. On means "wear a frame if there is
-    -- a real one to wear", not "draw something". See the long note in Corner.lua.
+    -- A minimap addon's border if one is dressing the map, our own ring
+    -- (textures\RING.tga) if not. See the long note in Corner.lua.
     cornerBorder     = true,
     cornerBorderScale = nil,   -- nil = the size the art itself implies. Override to taste.
 
     -- How much of the tray the MAP fills, with the frame drawn around it.
     --
-    -- 1 is the whole thing, which is the fit Blizzard drew: the stock ring's inner
-    -- edge lands exactly on the rim of a full-size map. Push the ring out past its
+    -- 1 is the whole thing: the ring's inner edge lands just over the rim of a
+    -- full-size map. Push the ring out past its
     -- native size and it leaves a moat -- so this is how you pull the map in to meet
     -- it again, or just how you sit the map further inside its frame because you
     -- like the look. See mapSize in Corner.lua.
