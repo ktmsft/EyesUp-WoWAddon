@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.4.1 — 2026-09-18
 
-- The corner map gets a gold ring around it again when you have no minimap addon.
+- The corner map wears a gold ring when you have no minimap addon.
 
 ## 1.4.0 — 2026-09-17
 
