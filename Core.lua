@@ -665,6 +665,7 @@ ev:SetScript("OnEvent", function(_, event, ...)
 
         NS.Scan.Start()                    -- the heartbeat; needs both renderers built
         NS.Options.Init()                  -- get listed in Settings before anyone looks
+        if NS.IconBar then NS.IconBar.Init() end   -- the minimap button bar, if switched on
 
         whatsNew()
         if NS.migrated then
@@ -1422,6 +1423,20 @@ SlashCmdList.EYESUP = function(msg)
         -- this client actually has. See the note above Corner.ArtReport.
         if NS.Corner and NS.Corner.ArtReport then NS.Corner.ArtReport() end
 
+    elseif cmd == "bar" then
+        -- The minimap button bar. Bare flips it; "reset" puts it back under the
+        -- minimap, for a bar dragged somewhere it's hard to find.
+        if not NS.IconBar then return end
+        if arg == "reset" then
+            NS.IconBar.ResetPosition()
+            NS.Print("button bar is back under the minimap.")
+        else
+            local on = (arg == "on") or (arg ~= "off" and not NS.db.iconBar)
+            NS.IconBar.SetEnabled(on)
+            NS.Printf("button bar %s", on and "on" or "off")
+        end
+        NS.Options.Refresh()
+
     elseif cmd == "more" then
         NS.Print("|cff66ff66the rest.|r Most of this is on the options page (|cffffff00/eu|r).")
         print("  |cffffff00/eu toggle|r          the whole addon, on or off")
@@ -1431,6 +1446,7 @@ SlashCmdList.EYESUP = function(msg)
         print("  |cffffff00/eu softtarget|r <on|off>  the setting the cue needs to confirm a node")
         print("  |cffffff00/eu near|r            what the cue can see right now, and why")
         print("  |cffffff00/eu zone|r            which expansion this zone counts as")
+        print("  |cffffff00/eu bar|r <on|off|reset>  the minimap button bar")
         print("  |cffffff00/eu vignettes|r       what the game is showing us, and what we make of it")
         print("  |cffffff00/eu mode|r <m>        cue | radar | both")
         print("  |cffffff00/eu priority|r <type> low/normal/high")

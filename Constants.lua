@@ -814,6 +814,16 @@ NS.defaults = {
     -- like the look. See mapSize in Corner.lua.
     cornerMapScale   = 1.0,
 
+    -- The minimap button bar (IconBar.lua). Off by default: it moves other
+    -- addons' buttons, and nobody should find that happening unasked.
+    iconBar          = false,
+    iconBarOpen      = true,      -- folded away or not; the eye's click flips it
+    iconBarLocked    = false,     -- unlocked, so a fresh bar can be dragged into place
+    iconBarSize      = 28,        -- px per button
+    iconBarPerRow    = 6,         -- counts the eye
+    iconBarGrow      = "LEFT",    -- which way the row runs from the eye
+    -- iconBarX / iconBarY: nil until dragged, which means "under the minimap".
+
     -- The compass ring.
     --
     -- Blizzard draws it when the minimap rotates, so you can still find north. On a

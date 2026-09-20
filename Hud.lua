@@ -620,6 +620,9 @@ end
 local function adopt(btn)
     if not (btn and btn.SetParent and btn:IsShown()) then return end
 
+    -- The minimap button bar has it. See IconBar.lua.
+    if NS.IconBar and NS.IconBar.Owns(btn) then return end
+
     -- Nothing to rescue it from? Then leave it exactly where it is. Once we HAVE
     -- adopted it the test can't answer any more (it's on the tray now), so a button
     -- we already own stays owned until the HUD comes down.
@@ -754,6 +757,17 @@ end
 local function isWorldPin(obj)
     local pins = hbdPins()
     return (pins and pins.minimapPins and pins.minimapPins[obj]) and true or false
+end
+Hud.IsWorldPin = isWorldPin     -- the button bar asks the same question
+
+-- The button bar wants a button we've parked. Hand it over with our record of
+-- where it originally lived, and forget it -- from here the bar owns it, and the
+-- SetPoint hook above stops fighting for it because moved[btn] is gone.
+function Hud.Surrender(btn)
+    local m = moved[btn]
+    if not m then return nil end
+    moved[btn] = nil
+    return m
 end
 
 local function neverPark(obj)
