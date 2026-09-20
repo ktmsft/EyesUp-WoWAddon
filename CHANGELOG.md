@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0 — 2026-09-19
+
+- **One bar for your minimap buttons.** Turn it on under *Minimap buttons* and every
+  addon button around your minimap moves onto a small bar. Click the eye to fold it
+  away, drag it where you want it, and set the size, how many fit per row, and which
+  way it runs. Off until you turn it on, and switching it off puts every button back
+  where it was.
+
 ## 1.4.1 — 2026-09-18
 
 - The corner map wears a gold ring when you have no minimap addon.
