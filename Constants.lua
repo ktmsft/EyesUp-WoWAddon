@@ -179,6 +179,34 @@ NS.CustomGlyph = {
     FISHING  = NS.CustomGlyphDir .. "FISHING",
 }
 
+-- The marks the minimap button bar's toggle can wear.
+--
+-- ALL OF THEM ARE OURS, and that is the lesson rather than a preference. Offering
+-- "a map pin look" by reaching for a Blizzard atlas name is the same bet the
+-- corner map lost: two atlas names and an old file, all three empty on live, and
+-- the corner sat unframed until it got its own RING.tga. A shipped TGA cannot be
+-- renamed out from under us by a patch.
+--
+-- The eye is the addon's own mark, textures\logo-icon.tga, which the AddOns list
+-- also shows -- shared on purpose, not duplicated. The rest come from
+-- tools\make-bar-icons.ps1. Order is the order the dropdown lists them.
+NS.IconBarIcons = {
+    { key = "eye",  label = "The eye",   file = NS.CustomGlyphDir .. "logo-icon" },
+    { key = "pin",  label = "Map pin",   file = NS.CustomGlyphDir .. "bar-pin" },
+    { key = "ring", label = "Minimap",   file = NS.CustomGlyphDir .. "bar-ring" },
+    { key = "dots", label = "Three dots", file = NS.CustomGlyphDir .. "bar-dots" },
+}
+
+-- The file for a saved key, falling back to the eye. A key that isn't in the list
+-- any more -- art dropped between versions, a hand-edited SavedVariables -- has to
+-- land on something, and a blank toggle is a bar you cannot click.
+function NS.IconBarArt(key)
+    for _, e in ipairs(NS.IconBarIcons) do
+        if e.key == key then return e.file end
+    end
+    return NS.IconBarIcons[1].file
+end
+
 -- Revision of the shipped texture set. Bumped when the art in textures\ changes,
 -- so a folder left behind by a half-finished update can be told apart from the
 -- one this build was drawn against.
@@ -823,6 +851,14 @@ NS.defaults = {
     iconBarPerRow    = 6,         -- counts the eye
     iconBarGrow      = "LEFT",    -- which way the row runs from the eye
     -- iconBarX / iconBarY: nil until dragged, which means "under the minimap".
+
+    -- How the panel behind the buttons is painted. The defaults are the look the
+    -- bar shipped with -- the game's tooltip art at about 94% dark -- so nobody
+    -- who liked it has to go and set it back.
+    iconBarColor     = { 0.04, 0.04, 0.06 },
+    iconBarAlpha     = 0.94,
+    iconBarBorder    = true,      -- the tooltip edge around the panel
+    iconBarIcon      = "eye",     -- which mark the toggle wears; see NS.IconBarIcons
 
     -- The compass ring.
     --

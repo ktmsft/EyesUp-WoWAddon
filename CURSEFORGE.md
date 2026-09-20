@@ -15,7 +15,7 @@ Tired of staring at the minimap while you farm? 👁️ Eyes Up takes your minim
 🔍 Blip size slider: make the markers as big as you need — the circle and its hundred yards stay exactly the same, only the dots change.
 🗺️ A real map in the corner: the HUD borrows your minimap, so a live map — roads, your position, quests, party — fills the spot it left, framed to match the rest of your UI.
 🎨 Wears your skin: running SexyMap or another minimap addon? The corner map wears its border, not a generic one, so your UI still looks like your UI.
-🔘 One bar for your minimap buttons: gather the addon buttons cluttering your minimap ring onto a single bar that folds away with one click, drags anywhere, and resizes. Off until you want it, and switching it off puts every button back where it was.
+🔘 One bar for your minimap buttons: gather the addon buttons cluttering your minimap ring onto a single bar that folds away with one click, drags anywhere, and resizes. Paint the panel any colour and opacity you like, border or no border, and pick the mark it wears — an eye, a map pin, a minimap, or three dots. Off until you want it, and switching it off puts every button back where it was.
 🎯 Lightweight Cue system: prefer minimal? A small icon with a directional arrow near screen center points you to nearby nodes without a full HUD.
 🌿⛏️🎣 Tracks every gathering type: herbs, ore, fishing, lumber, and treasure — filter by profession, expansion, or specific item types.
 🌍 Per-expansion tracking: ore in Midnight but not in Battle for Azeroth? Switch any gathering type off in one expansion's zones, for the HUD and the cue alike.

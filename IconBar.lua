@@ -56,12 +56,24 @@ local GAP     = 4         -- between buttons
 local PAD     = 6         -- between the buttons and the panel's edge
 local LDB_W   = 31        -- LibDBIcon's button size, for a button that reports 0
 
--- The same panel PreyTell uses: the game's tooltip art at about 94% dark.
+-- The same panel PreyTell uses: the game's tooltip art. The colour and opacity
+-- are the player's now (iconBarColor / iconBarAlpha); these two tables are only
+-- the shape.
+--
+-- TWO TABLES RATHER THAN AN EDGE AT ALPHA 0. Turning the border off by making it
+-- transparent leaves its INSETS behind, so the panel stays padded for a frame
+-- that is no longer drawn and the buttons sit oddly deep inside it. Dropping the
+-- edgeFile and the insets together is what actually removes a border.
 local BACKDROP = {
     bgFile   = "Interface\\Tooltips\\UI-Tooltip-Background",
     edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
     tile = true, tileSize = 16, edgeSize = 16,
     insets = { left = 4, right = 4, top = 4, bottom = 4 },
+}
+local BACKDROP_BARE = {
+    bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
+    tile = true, tileSize = 16,
+    insets = { left = 0, right = 0, top = 0, bottom = 0 },
 }
 
 -- Which way the row runs from the eye. The second pair is filled in at layout
@@ -462,13 +474,11 @@ local function build()
     local ok, f = pcall(CreateFrame, "Frame", nil, root, "BackdropTemplate")
     panel = (ok and f) or CreateFrame("Frame", nil, root)
     panel:SetFrameLevel(root:GetFrameLevel() + 1)
-    if panel.SetBackdrop and pcall(panel.SetBackdrop, panel, BACKDROP) then
-        panel:SetBackdropColor(0.04, 0.04, 0.06, 0.94)
-        panel:SetBackdropBorderColor(0.45, 0.45, 0.48, 0.9)
-    else
-        local bg = panel:CreateTexture(nil, "BACKGROUND")
-        bg:SetAllPoints(panel)
-        bg:SetColorTexture(0.05, 0.05, 0.07, 0.92)
+    if not (panel.SetBackdrop and pcall(panel.SetBackdrop, panel, BACKDROP)) then
+        -- No BackdropTemplate on this client. A flat fill still takes a colour and
+        -- an opacity; it just has no edge to offer, and the border tickbox says so.
+        panel.bg = panel:CreateTexture(nil, "BACKGROUND")
+        panel.bg:SetAllPoints(panel)
     end
 
     -- The eye. Above the panel and every button on it.
@@ -477,13 +487,12 @@ local function build()
     toggle:SetFrameLevel(root:GetFrameLevel() + 10)
     local icon = toggle:CreateTexture(nil, "ARTWORK")
     icon:SetAllPoints(toggle)
-    icon:SetTexture(NS.CustomGlyphDir .. "logo-icon")
     toggle.icon = icon
     local hl = toggle:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints(toggle)
-    hl:SetTexture(NS.CustomGlyphDir .. "logo-icon")
     hl:SetBlendMode("ADD")
     hl:SetAlpha(0.35)
+    toggle.hl = hl                     -- the same art, lit; ApplySkin sets both
 
     toggle:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     toggle:RegisterForDrag("LeftButton")
@@ -515,6 +524,48 @@ local function build()
         local tip = NS.GetTooltip and NS.GetTooltip()
         if tip then tip:Hide() end
     end)
+
+    Bar.ApplySkin()
+end
+
+-- ---------------------------------------------------------------------------
+-- How it looks: the panel's colour and opacity, its border, and the mark on the
+-- toggle.
+--
+-- ALL OF THIS IS SAFE IN COMBAT. Nothing here reparents, resizes or re-anchors
+-- anything, and none of it touches a button we are carrying -- it is a colour, an
+-- alpha and a texture path, on frames we own. That is what lets the settings page
+-- call it on every movement of the colour wheel without a combat guard.
+-- ---------------------------------------------------------------------------
+function Bar.ApplySkin()
+    if not (root and panel and toggle) then return end
+    local db = NS.db
+    local c = db.iconBarColor or { 0.04, 0.04, 0.06 }
+    local a = db.iconBarAlpha or 0.94
+    local border = db.iconBarBorder ~= false
+
+    if panel.SetBackdrop then
+        pcall(panel.SetBackdrop, panel, border and BACKDROP or BACKDROP_BARE)
+        panel:SetBackdropColor(c[1], c[2], c[3], a)
+        if border then
+            -- The edge is the panel's own colour lifted towards white, rather than
+            -- a fixed grey. A grey hairline looks like a mistake around a colour
+            -- somebody chose; this way the border always belongs to it.
+            local function lift(v) return v + (1 - v) * 0.45 end
+            panel:SetBackdropBorderColor(lift(c[1]), lift(c[2]), lift(c[3]), 0.9 * a)
+        end
+    end
+    if panel.bg then panel.bg:SetColorTexture(c[1], c[2], c[3], a) end
+
+    local art = NS.IconBarArt(db.iconBarIcon)
+    toggle.icon:SetTexture(art)
+    toggle.hl:SetTexture(art)
+end
+
+-- Does this client have a border to offer at all? The settings page asks, so the
+-- tickbox isn't a promise we can't keep on a client with no BackdropTemplate.
+function Bar.CanBorder()
+    return (panel and panel.SetBackdrop) and true or false
 end
 
 -- ---------------------------------------------------------------------------
@@ -524,6 +575,7 @@ function Bar.Enable()
     if active then return end
     build()
     active = true
+    Bar.ApplySkin()        -- settings may have moved while the bar was off
     place()
     root:Show()
     Bar.Scan()

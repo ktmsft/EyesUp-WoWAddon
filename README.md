@@ -51,8 +51,11 @@ herbs are; it's showing the tracking WoW already draws, just not in the corner.
   under **Minimap buttons** (`/eu bar`) and the addon buttons scattered around your
   minimap ring move onto one small bar. Click the eye to fold it away, drag it
   anywhere, and set the button size, how many sit in a row, and which way it grows.
+  The panel behind them takes whatever colour and opacity you want, with or without
+  a border, and the eye can wear a map pin, a minimap, or three dots instead.
   Buttons keep their own look — nothing is reskinned — and turning it off puts every
   one back where it was. Blizzard's own buttons and your map pins are left alone.
+  `/eu bar why` says what the bar can see and what it did with each button.
 - **It steps aside while you're fighting**, if you want. Tick *Step aside while I'm
   fighting* (`/eu combat on`) and the HUD drops the moment a fight starts and comes
   back when it ends — a hundred yards of herb markers across your screen is not what

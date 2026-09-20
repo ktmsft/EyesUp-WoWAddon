@@ -105,7 +105,14 @@ end
 -- The swatchFunc writes through on every movement of the wheel, which is what
 -- makes the cue recolor LIVE while you're still dragging. Little thing. Feels
 -- like magic.
-local function makeColorSwatch(parent, nodeType)
+-- GETTER AND SETTER RATHER THAN A NODE TYPE. This used to reach straight into
+-- NS.db.typeColor, which was fine while node colours were the only colours in the
+-- addon. The bar's panel is a colour too, kept somewhere else entirely, and a
+-- second near-copy of the picker plumbing is how the two of them drift apart.
+--
+-- getter returns { r, g, b }; setter takes three numbers and is called on EVERY
+-- movement of the wheel.
+local function makeColorSwatch(parent, getter, setter, onChanged)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(16, 16)
 
@@ -118,17 +125,18 @@ local function makeColorSwatch(parent, nodeType)
     swatch:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -1, 1)
 
     local function paint()
-        local c = NS.TypeColor(nodeType)
+        local c = getter()
         swatch:SetColorTexture(c[1], c[2], c[3], 1)
     end
 
     b:SetScript("OnClick", function()
-        local c = NS.TypeColor(nodeType)
+        local c = getter()
         local pr, pg, pb = c[1], c[2], c[3]      -- remembered, in case they change their mind
 
         local function commit(r, g, bl)
-            NS.db.typeColor[nodeType] = { r, g, bl }
+            setter(r, g, bl)
             paint()
+            if onChanged then onChanged() end
             Options.SyncLayout()                 -- repaint the cue and the radar
         end
         local function onChange() commit(ColorPickerFrame:GetColorRGB()) end
@@ -1137,7 +1145,9 @@ local function buildCuePage()
             function() return NS.db.typeEnabled[nType] end,
             function(v) NS.db.typeEnabled[nType] = v end))
 
-        local sw = makeColorSwatch(M, nType)
+        local sw = makeColorSwatch(M,
+            function() return NS.TypeColor(nType) end,
+            function(r, g, bl) NS.db.typeColor[nType] = { r, g, bl } end)
         sw:SetPoint("TOPLEFT", M, "TOPLEFT", 122, rowY - 4)
         controls[#controls + 1] = sw
 
@@ -1327,6 +1337,54 @@ local function buildBarPage()
         function() return NS.db.iconBarGrow or "LEFT" end,
         function(v) NS.db.iconBarGrow = v; NS.IconBar.Layout() end), 30)
 
+    -- ---- how it looks ---------------------------------------------------
+    -- All of this writes through and repaints on the spot. ApplySkin is a colour,
+    -- an alpha and a texture path on frames we own, so it is safe in combat and
+    -- safe to call on every movement of the colour wheel.
+    y = y - 6
+    local lookLbl = C:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    lookLbl:SetPoint("TOPLEFT", C, "TOPLEFT", 0, y)
+    lookLbl:SetText("Panel")
+    y = y - 20
+    onlyWhenOn[#onlyWhenOn + 1] = lookLbl
+
+    -- The swatch carries no label of its own, so it travels in a row with one.
+    local colorRow = CreateFrame("Frame", nil, C)
+    colorRow:SetSize(300, 18)
+    local sw = makeColorSwatch(colorRow,
+        function() return NS.db.iconBarColor or NS.defaults.iconBarColor end,
+        function(r, g, b) NS.db.iconBarColor = { r, g, b } end,
+        function() NS.IconBar.ApplySkin() end)
+    sw:SetPoint("LEFT", colorRow, "LEFT", 4, 0)
+    local swLbl = colorRow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    swLbl:SetPoint("LEFT", sw, "RIGHT", 8, 0)
+    swLbl:SetText("Color")
+    colorRow.Refresh = sw.Refresh
+    place(colorRow, 24)
+
+    place(makeSlider(C, "Opacity", 0, 100, 5,
+        function() return math.floor((NS.db.iconBarAlpha or 0.94) * 100 + 0.5) end,
+        function(v) NS.db.iconBarAlpha = v / 100; NS.IconBar.ApplySkin() end, "%.0f%%"), 44)
+
+    local borderCheck = makeCheck(C, "Show a border",
+        function() return NS.db.iconBarBorder ~= false end,
+        function(v) NS.db.iconBarBorder = v; NS.IconBar.ApplySkin() end)
+    place(borderCheck)
+
+    local iconLbl = C:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    iconLbl:SetPoint("TOPLEFT", C, "TOPLEFT", 0, y)
+    iconLbl:SetText("Icon")
+    y = y - 18
+    onlyWhenOn[#onlyWhenOn + 1] = iconLbl
+
+    local iconOpts = {}
+    for _, e in ipairs(NS.IconBarIcons) do
+        iconOpts[#iconOpts + 1] = { value = e.key, label = e.label }
+    end
+    place(makeDropdown(C, 140, iconOpts,
+        function() return NS.db.iconBarIcon or "eye" end,
+        function(v) NS.db.iconBarIcon = v; NS.IconBar.ApplySkin() end), 30)
+
     local resetBtn = CreateFrame("Button", nil, C, "UIPanelButtonTemplate")
     resetBtn:SetSize(170, 22)
     resetBtn:SetText("Put it under the minimap")
@@ -1337,6 +1395,12 @@ local function buildBarPage()
     controls[#controls + 1] = { Refresh = function()
         local on = NS.db.iconBar and true or false
         for _, c in ipairs(onlyWhenOn) do c:SetShown(on) end
+        -- And hidden on a client with no BackdropTemplate, which has no edge to
+        -- draw at all. A tickbox for something that cannot happen here is worse
+        -- than no tickbox: it reads as a setting that doesn't work.
+        if on and NS.IconBar.CanBorder and not NS.IconBar.CanBorder() then
+            borderCheck:Hide()
+        end
     end }
 
     C:SetHeight(math.max(1, -y))

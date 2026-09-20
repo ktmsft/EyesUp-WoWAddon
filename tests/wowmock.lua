@@ -159,6 +159,23 @@ end
 function Widget:RegisterEvent(e) self._events = self._events or {}; self._events[e] = true end
 function Widget:IsEventRegistered(e) return (self._events and self._events[e]) and true or false end
 
+-- Art and backdrops are RECORDED rather than swallowed. The bar's whole
+-- appearance is these four calls, and a mock that no-ops them would let the
+-- settings page write anything at all and still pass.
+function Widget:SetTexture(t) self._texture = t end
+function Widget:GetTexture() return self._texture end
+function Widget:SetAtlas(a) self._atlas = a end
+function Widget:GetAtlas() return self._atlas end
+function Widget:SetColorTexture(r, g, b, a) self._fill = { r, g, b, a } end
+function Widget:GetColorTexture() return self._fill end
+
+function Widget:SetBackdrop(bd) self._backdrop = bd end
+function Widget:GetBackdrop() return self._backdrop end
+function Widget:SetBackdropColor(r, g, b, a) self._bdColor = { r, g, b, a } end
+function Widget:GetBackdropColor() return self._bdColor end
+function Widget:SetBackdropBorderColor(r, g, b, a) self._bdBorder = { r, g, b, a } end
+function Widget:GetBackdropBorderColor() return self._bdBorder end
+
 function Widget:CreateTexture(name) return new("Texture", name, self) end
 function Widget:CreateFontString(name) return new("FontString", name, self) end
 
@@ -170,9 +187,24 @@ function Widget:GetRegisteredDrag() return self._drag end
 -- ---------------------------------------------------------------------------
 -- The world
 -- ---------------------------------------------------------------------------
+-- A template brings REGIONS with it, and code reads them by name. The catch-all
+-- __index would hand back a function for frame.Low, so `frame.Low:SetText("")`
+-- fails on a function rather than doing nothing -- which is right: a widget the
+-- template was supposed to provide and didn't is a bug, not a no-op.
+local TEMPLATE_REGIONS = {
+    OptionsSliderTemplate = { "Low", "High", "Text" },
+    UICheckButtonTemplate = { "Text" },
+    UIPanelButtonTemplate = { "Text" },
+}
+
 function M.Install()
-    _G.CreateFrame = function(objType, name, parent, _template)
-        return new(objType, name, parent)
+    _G.CreateFrame = function(objType, name, parent, template)
+        local f = new(objType, name, parent)
+        f._template = template
+        for _, r in ipairs(TEMPLATE_REGIONS[template] or {}) do
+            f[r] = new("FontString", nil, f)
+        end
+        return f
     end
 
     _G.UIParent = new("Frame", "UIParent", nil)
