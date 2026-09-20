@@ -51,6 +51,7 @@ local function getTooltip()
     end
     return tooltip
 end
+NS.GetTooltip = getTooltip      -- the button bar's eye uses it too
 
 local function setDimmed(control, enabled)
     if control.SetEnabled then control:SetEnabled(enabled) end
@@ -1240,6 +1241,115 @@ local function buildCuePage()
     return p
 end
 
+-- ===========================================================================
+-- PAGE 3: the minimap button bar. See IconBar.lua.
+--
+-- One column. Everything under the first tickbox only means something while the
+-- bar is on, so it's hidden while it's off rather than greyed out.
+-- ===========================================================================
+local function buildBarPage()
+    local p, content = makeScrollPage("EyesUpOptionsBar",
+        "Your addons' minimap buttons, on one bar you can fold away.")
+
+    local C = CreateFrame("Frame", nil, content)
+    C:SetPoint("TOPLEFT", 16, -60)
+    C:SetWidth(320)
+
+    local y = 0
+    local onlyWhenOn = {}
+    local function place(c, h, hideable)
+        if c.isSlider then y = y - SLIDER_LEAD end
+        c:SetPoint("TOPLEFT", C, "TOPLEFT", 0, y)
+        y = y - (h or 26)
+        controls[#controls + 1] = c
+        if hideable ~= false then onlyWhenOn[#onlyWhenOn + 1] = c end
+    end
+    local function note(text, gap)
+        local fs = C:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+        fs:SetPoint("TOPLEFT", C, "TOPLEFT", 6, y)
+        fs:SetWidth(300)
+        fs:SetJustifyH("LEFT")
+        fs:SetText(text)
+        y = y - (gap or 30)
+        return fs
+    end
+
+    place(makeCheck(C, "Gather minimap buttons into a bar",
+        function() return NS.db.iconBar end,
+        function(v)
+            NS.IconBar.SetEnabled(v)
+            -- The count is only right once the bar has looked.
+            C_Timer.After(0.1, Options.Refresh)
+        end), 26, false)
+
+    -- What's on the bar right now, or why there's nothing on it.
+    local status = note("", 30)
+    local statusHolder = { Refresh = function()
+        if not NS.db.iconBar then
+            status:SetText("Off. Your buttons stay around the minimap.")
+            return
+        end
+        local n = NS.IconBar.Count()
+        if n > 0 then
+            status:SetText(("%d button%s on the bar. Click the eye to fold it away, "
+                .. "right-click it for these settings."):format(n, n == 1 and "" or "s"))
+        elseif NS.IconBar.OthersHolding() then
+            status:SetText("|cffffcc00Another addon is holding your minimap buttons.|r "
+                .. "Turn it off and /reload.")
+        else
+            status:SetText("No addon buttons found yet.")
+        end
+    end }
+    controls[#controls + 1] = statusHolder
+
+    y = y - 4
+    place(makeCheck(C, "Lock the bar",
+        function() return NS.db.iconBarLocked end,
+        function(v) NS.db.iconBarLocked = v end))
+    place(makeSlider(C, "Button size", 20, 40, 1,
+        function() return NS.db.iconBarSize or 28 end,
+        function(v) NS.db.iconBarSize = v; NS.IconBar.Layout() end, "%.0f px"), 44)
+    place(makeSlider(C, "Buttons per row", 1, 12, 1,
+        function() return NS.db.iconBarPerRow or 6 end,
+        function(v) NS.db.iconBarPerRow = v; NS.IconBar.Layout() end, "%.0f"), 44)
+
+    local growLbl = C:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    growLbl:SetPoint("TOPLEFT", C, "TOPLEFT", 0, y)
+    growLbl:SetText("Grows")
+    y = y - 18
+    onlyWhenOn[#onlyWhenOn + 1] = growLbl
+    place(makeDropdown(C, 140, {
+        { value = "LEFT",  label = "Left" },
+        { value = "RIGHT", label = "Right" },
+        { value = "DOWN",  label = "Down" },
+        { value = "UP",    label = "Up" },
+    },
+        function() return NS.db.iconBarGrow or "LEFT" end,
+        function(v) NS.db.iconBarGrow = v; NS.IconBar.Layout() end), 30)
+
+    local resetBtn = CreateFrame("Button", nil, C, "UIPanelButtonTemplate")
+    resetBtn:SetSize(170, 22)
+    resetBtn:SetText("Put it under the minimap")
+    resetBtn:SetScript("OnClick", function() NS.IconBar.ResetPosition() end)
+    place(resetBtn, 26)
+
+    -- Hidden, not greyed, while the bar is off: none of it can do anything then.
+    controls[#controls + 1] = { Refresh = function()
+        local on = NS.db.iconBar and true or false
+        for _, c in ipairs(onlyWhenOn) do c:SetShown(on) end
+    end }
+
+    C:SetHeight(math.max(1, -y))
+    content:SetHeight(60 + (-y) + 20)
+
+    p:SetScript("OnShow", function() Options.Refresh(); p.UpdateScroll() end)
+    p.OnRefresh = function() Options.Refresh() end
+    p.OnCommit  = function() end
+    p.OnDefault = function() end
+
+    return p
+end
+
 -- ---- getting listed in the Settings menu ------------------------------------
 
 -- Called once from Core at PLAYER_LOGIN -- not lazily -- so the page is in the
@@ -1251,6 +1361,7 @@ function Options.Init()
     -- Options.UpdateHeight, which Refresh needs whichever page is showing.
     local cuePage = buildCuePage()
     local hudPage = buildHudPage()
+    local barPage = buildBarPage()
 
     if not (Settings and Settings.RegisterCanvasLayoutCategory
             and Settings.RegisterAddOnCategory) then
@@ -1269,6 +1380,8 @@ function Options.Init()
 
     if Settings.RegisterCanvasLayoutSubcategory then
         Settings.RegisterCanvasLayoutSubcategory(category, cuePage, "Cue & filters")
+        local barCat = Settings.RegisterCanvasLayoutSubcategory(category, barPage, "Minimap buttons")
+        NS.barCategoryID = barCat and ((barCat.GetID and barCat:GetID()) or barCat.ID)
     end
 
     NS.settingsCategory   = category
@@ -1276,9 +1389,12 @@ function Options.Init()
     NS.settingsCategoryID = (category.GetID and category:GetID()) or category.ID
 end
 
--- Open Escape → Options → AddOns → Eyes Up.
-function Options.Open()
-    if Options.unavailable or not NS.settingsCategoryID then
+-- Open Escape → Options → AddOns → Eyes Up, or one of its pages by ID.
+function Options.Open(id)
+    -- Only a number is a page. The slash handler calls this bare, and anything
+    -- else that hands us arguments isn't asking for a page.
+    if type(id) ~= "number" then id = NS.settingsCategoryID end
+    if Options.unavailable or not id then
         NS.Print("this client has no Settings API, so there's no options page. Sorry.")
         return
     end
@@ -1287,10 +1403,15 @@ function Options.Open()
         return
     end
     if C_SettingsUtil and C_SettingsUtil.OpenSettingsPanel then
-        C_SettingsUtil.OpenSettingsPanel(NS.settingsCategoryID)   -- 12.0+
+        C_SettingsUtil.OpenSettingsPanel(id)                      -- 12.0+
     elseif Settings and Settings.OpenToCategory then
-        Settings.OpenToCategory(NS.settingsCategoryID)            -- 10.0–11.x
+        Settings.OpenToCategory(id)                               -- 10.0–11.x
     end
+end
+
+-- Right-click on the button bar's eye lands here.
+function Options.OpenIconBar()
+    Options.Open(NS.barCategoryID)
 end
 
 -- Settings owns show/hide, so there's no window of ours to toggle. Kept as an

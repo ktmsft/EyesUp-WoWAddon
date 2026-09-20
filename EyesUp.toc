@@ -46,6 +46,7 @@ Live.lua
 Vignettes.lua
 Hud.lua
 Corner.lua
+IconBar.lua
 Overlay.lua
 Cue.lua
 Scan.lua
