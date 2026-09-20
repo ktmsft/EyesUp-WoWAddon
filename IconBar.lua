@@ -30,6 +30,16 @@ local addonName, NS = ...
 -- its anchor and its scale, and remember all three so turning the bar off puts
 -- every button back exactly where it was.
 --
+-- PROTECTED IS NOT THE SAME AS BLIZZARD'S. Protection is INHERITED, and Blizzard's
+-- minimap hangs inside MinimapCluster, which Edit Mode manages -- so an ordinary
+-- addon button sitting on the ring answers "yes" to IsProtected purely because of
+-- who its parent is. Refusing on that answer meant the bar turned down every loose
+-- button while it was on the minimap and accepted the same button the moment the
+-- HUD had parked it on our own tray, which is the whole of "the bar only works
+-- while the HUD is up". Only EXPLICIT protection means Blizzard's, so that is what
+-- we refuse. The price is that moving these buttons is forbidden in combat: see
+-- frozen() below.
+--
 -- WORKING WITH THE HUD. The HUD also moves these buttons: while it's up it parks
 -- them on a tray in the corner so they don't follow the map to the middle of the
 -- screen (see "Herding the addon buttons" in Hud.lua). The two never share a
@@ -79,6 +89,7 @@ local pending = false
 local ticker, lastCount
 local ldb, ldbHooked
 local draggedAt = 0
+local deferred = false    -- a fight stopped us mid-job; finish when it ends
 
 -- ---------------------------------------------------------------------------
 -- Small parts
@@ -99,6 +110,22 @@ local function atHome(btn)
     return p == Minimap or (p ~= nil and p == _G.EyesUpMinimapTray)
 end
 
+-- Can't touch this one right now. Reparenting or re-anchoring a PROTECTED frame is
+-- forbidden in combat, and every button sitting in Blizzard's minimap counts as
+-- protected (see the header).
+--
+-- WHERE IT IS GOING COUNTS AS MUCH AS WHERE IT IS, and that isn't symmetry for its
+-- own sake. Protection is inherited, so the moment a button is on our bar it stops
+-- being protected -- which would make handing it BACK to the minimap look allowed
+-- when it is the same forbidden move in the other direction. Ask about both ends.
+--
+-- Out of combat this is never true and costs us nothing.
+local function frozen(btn, dest)
+    if not (InCombatLockdown and InCombatLockdown()) then return false end
+    if btn.IsProtected and btn:IsProtected() then return true end
+    return (dest and dest.IsProtected and dest:IsProtected()) and true or false
+end
+
 local function capturePoints(btn)
     local pts = {}
     for i = 1, (btn.GetNumPoints and btn:GetNumPoints() or 0) do
@@ -116,7 +143,13 @@ local function looseEligible(c)
     for i = 1, #SKIP_NAMES do
         if name:find(SKIP_NAMES[i]) then return false end
     end
-    if c.IsProtected and c:IsProtected() then return false end
+    -- EXPLICITLY protected only -- the second return value. The first one says
+    -- "yes" for anything parented into Blizzard's minimap, addon buttons included.
+    -- See the header.
+    if c.IsProtected then
+        local _, explicit = c:IsProtected()
+        if explicit then return false end
+    end
     if NS.Hud and NS.Hud.IsWorldPin and NS.Hud.IsWorldPin(c) then return false end
     local w, h = c:GetWidth() or 0, c:GetHeight() or 0
     return w >= 14 and w <= 48 and h >= 14 and h <= 48
@@ -138,13 +171,14 @@ end
 local function take(btn, isLDB)
     if not btn or owned[btn] or not btn.SetParent then return end
     if not atHome(btn) then return end
+    if frozen(btn, panel) then deferred = true; return end
 
     -- If the HUD has it parked, its record says where it REALLY lives. The
     -- button's current parent and anchors are the tray's, and handing those back
     -- later would strand it in the corner after the HUD had gone.
     local held = NS.Hud and NS.Hud.Surrender and NS.Hud.Surrender(btn)
 
-    owned[btn] = {
+    local rec = {
         parent = held and held.parent or btn:GetParent(),
         strata = held and held.strata or btn:GetFrameStrata(),
         points = held and held.points or capturePoints(btn),
@@ -152,7 +186,9 @@ local function take(btn, isLDB)
         scale  = btn:GetScale(),
         w      = (btn:GetWidth() or 0) > 0 and btn:GetWidth() or LDB_W,
         ldb    = isLDB,
+        fades  = btn.showOnMouseover,
     }
+    owned[btn] = rec
     order[#order + 1] = btn
 
     laying = true
@@ -162,8 +198,14 @@ local function take(btn, isLDB)
     -- LibDBIcon's drag walks the button round the minimap ring. On a bar that's
     -- a button escaping every frame, so drag is off while we hold it.
     if isLDB then btn:RegisterForDrag() end
-    -- LibDBIcon can fade its buttons out until you hover the minimap. On a bar
-    -- that's an invisible button.
+    -- LibDBIcon can fade a button out until you hover the minimap -- and it means
+    -- the MINIMAP, literally, wherever the button has been moved to. Stopping the
+    -- animation once is not enough: the library replays it from Minimap's OnLeave,
+    -- so on a bar the button goes invisible the moment you look away, and looks
+    -- visible again only while a HUD-sized map happens to be under your cursor.
+    -- Every fade path in the library is gated on this one flag, so we clear it
+    -- while we hold the button and hand it back on the way out.
+    btn.showOnMouseover = nil
     if btn.fadeOut and btn.fadeOut.Stop then btn.fadeOut:Stop() end
     btn:SetAlpha(1)
     laying = false
@@ -181,9 +223,12 @@ local function take(btn, isLDB)
     end
 end
 
+-- Give a button back. Returns false when a fight is in the way, and the button
+-- stays ours until releaseAll() gets another go.
 local function release(btn)
     local rec = owned[btn]
-    if not rec then return end
+    if not rec then return true end
+    if frozen(btn, rec.parent) then deferred = true; return false end
     owned[btn] = nil
 
     laying = true
@@ -200,7 +245,25 @@ local function release(btn)
         btn:SetPoint("CENTER", rec.parent or Minimap, "CENTER", 0, 0)
     end
     if rec.ldb then btn:RegisterForDrag("LeftButton") end
+    btn.showOnMouseover = rec.fades
     laying = false
+    return true
+end
+
+-- Let go of everything we can. Anything combat won't let us move stays ours, and
+-- the bar stays on screen holding it -- a button parented to a hidden frame is an
+-- addon's icon that has simply vanished, which is worse than a bar that lingers
+-- until the fight ends.
+local function releaseAll()
+    for i = #order, 1, -1 do
+        if release(order[i]) then table.remove(order, i) end
+    end
+    if #order == 0 then
+        wipe(owned)
+        if root then root:Hide() end
+        return true
+    end
+    return false
 end
 
 function Bar.Owns(btn)
@@ -223,6 +286,7 @@ end
 
 function Bar.Scan()
     if not active then return end
+    deferred = false        -- take() and release() set it again if they have to
 
     local lib = libDBIcon()
     if lib then
@@ -478,10 +542,8 @@ function Bar.Disable()
     if not active then return end
     active = false
     if ticker then ticker:Cancel(); ticker = nil end
-    for i = #order, 1, -1 do release(order[i]) end
-    wipe(order)
-    wipe(owned)
-    if root then root:Hide() end
+    deferred = false
+    releaseAll()
     -- With the HUD up, the buttons we just put back on the minimap would follow
     -- it to the middle of the screen. The HUD's patrol would catch them within
     -- half a second; asking now means you never see it.
@@ -498,6 +560,79 @@ end
 function Bar.IsActive()
     return active
 end
+
+-- ---------------------------------------------------------------------------
+-- Why isn't my button on the bar?
+--
+-- There are half a dozen answers and every one of them is invisible from the
+-- outside: somebody else is holding it, it has no name, it is Blizzard's, it is
+-- the wrong size, a fight is in the way. So ask the code rather than guess --
+-- /eu bar why -- and get one line per button saying which.
+-- ---------------------------------------------------------------------------
+function Bar.Report()
+    NS.Printf("|cff66ff66button bar.|r %s, holding %d button(s).",
+        active and "on" or "off", Bar.Count())
+    if InCombatLockdown and InCombatLockdown() then
+        NS.Print("  |cffffcc00in combat -- buttons on the minimap can't be moved "
+            .. "until it ends.|r")
+    end
+
+    local seen, n = {}, 0
+    local function line(btn, kind)
+        if not btn or seen[btn] then return end
+        seen[btn] = true
+        n = n + 1
+
+        local name   = (btn.GetName and btn:GetName()) or "(unnamed)"
+        local parent = btn.GetParent and btn:GetParent()
+        local pname  = (parent and parent.GetName and parent:GetName())
+                       or (parent == panel and "the bar") or "?"
+
+        local why
+        if owned[btn] then
+            why = "|cff66ff66on the bar|r"
+        elseif not atHome(btn) then
+            why = "|cffffcc00another addon is holding it|r"
+        elseif frozen(btn, panel) then
+            why = "|cffffcc00waiting for the fight to end|r"
+        elseif kind ~= "libdbicon" and not looseEligible(btn) then
+            why = "|cff888888skipped: Blizzard's, a pin, or the wrong size|r"
+        elseif not active then
+            why = "|cff888888bar is off|r"
+        else
+            why = "|cffffcc00eligible but not taken|r"
+        end
+
+        NS.Printf("  %-26s %-9s %-18s %s", name:sub(1, 26), kind, pname:sub(1, 18), why)
+    end
+
+    local lib = libDBIcon()
+    if lib and lib.objects then
+        for _, btn in pairs(lib.objects) do line(btn, "libdbicon") end
+    else
+        NS.Print("  |cff888888LibDBIcon isn't loaded -- no addon here uses it.|r")
+    end
+    for _, btn in ipairs(order) do line(btn, "held") end
+    for _, host in ipairs({ Minimap, _G.EyesUpMinimapTray }) do
+        if host then
+            for _, c in ipairs({ host:GetChildren() }) do
+                if c.GetObjectType and c:GetObjectType() == "Button" then line(c, "loose") end
+            end
+        end
+    end
+
+    if n == 0 then NS.Print("  |cffffcc00no buttons around the minimap at all.|r") end
+end
+
+-- A fight stopped us part way: finish the job now it's over. Both directions --
+-- buttons we couldn't pick up, and buttons we couldn't put back.
+local combatWatch = CreateFrame("Frame")
+combatWatch:RegisterEvent("PLAYER_REGEN_ENABLED")
+combatWatch:SetScript("OnEvent", function()
+    if not deferred then return end
+    deferred = false
+    if active then Bar.Scan() else releaseAll() end
+end)
 
 -- Called at login. Other addons make their buttons during their own login, so
 -- look once now and once a moment later.

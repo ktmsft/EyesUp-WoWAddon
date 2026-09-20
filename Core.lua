@@ -1426,11 +1426,15 @@ SlashCmdList.EYESUP = function(msg)
 
     elseif cmd == "bar" then
         -- The minimap button bar. Bare flips it; "reset" puts it back under the
-        -- minimap, for a bar dragged somewhere it's hard to find.
+        -- minimap, for a bar dragged somewhere it's hard to find; "why" says what
+        -- the bar can see and what it did about each button.
         if not NS.IconBar then return end
         if arg == "reset" then
             NS.IconBar.ResetPosition()
             NS.Print("button bar is back under the minimap.")
+        elseif arg == "why" then
+            NS.IconBar.Report()
+            return
         else
             local on = (arg == "on") or (arg ~= "off" and not NS.db.iconBar)
             NS.IconBar.SetEnabled(on)
@@ -1447,7 +1451,7 @@ SlashCmdList.EYESUP = function(msg)
         print("  |cffffff00/eu softtarget|r <on|off>  the setting the cue needs to confirm a node")
         print("  |cffffff00/eu near|r            what the cue can see right now, and why")
         print("  |cffffff00/eu zone|r            which expansion this zone counts as")
-        print("  |cffffff00/eu bar|r <on|off|reset>  the minimap button bar")
+        print("  |cffffff00/eu bar|r <on|off|reset|why>  the minimap button bar")
         print("  |cffffff00/eu vignettes|r       what the game is showing us, and what we make of it")
         print("  |cffffff00/eu mode|r <m>        cue | radar | both")
         print("  |cffffff00/eu priority|r <type> low/normal/high")
