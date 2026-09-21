@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.6.0 — 2026-09-20
+
+- **Colour the button bar.** Under *Minimap buttons*, set the panel's colour and
+  opacity, turn its border off, and pick its icon — the eye, a map pin, a minimap
+  or three dots — in whatever colours you like.
+- The bar picks up every addon button on your minimap, with the HUD on or off. If
+  some of yours stayed put before, they'll come across now.
+- `/eu bar why` says what the bar can see and what it did with each button.
+
 ## 1.5.0 — 2026-09-19
 
 - **One bar for your minimap buttons.** Turn it on under *Minimap buttons* and every

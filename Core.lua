@@ -764,8 +764,7 @@ function whatsNew()  -- assigns the local declared at the top
 
     NS.Printf("|cff66ff66what's new in %s|r", now)
     print("  Your minimap buttons on one bar: |cffffff00/eu|r, Minimap buttons.")
-    print("  Turn gathering off by expansion: |cffffff00/eu|r, What to track, By expansion.")
-    print("  The cue's arrow now wears the node's colour.")
+    print("  Colour it any way you like, and give it a map pin or another icon.")
     print("  |cffffff00/eu|r for the options. This won't show again.")
 end
 
