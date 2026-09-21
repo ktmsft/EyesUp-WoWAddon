@@ -166,6 +166,8 @@ function Widget:SetTexture(t) self._texture = t end
 function Widget:GetTexture() return self._texture end
 function Widget:SetAtlas(a) self._atlas = a end
 function Widget:GetAtlas() return self._atlas end
+function Widget:SetVertexColor(r, g, b, a) self._tint = { r, g, b, a } end
+function Widget:GetVertexColor() return self._tint end
 function Widget:SetColorTexture(r, g, b, a) self._fill = { r, g, b, a } end
 function Widget:GetColorTexture() return self._fill end
 

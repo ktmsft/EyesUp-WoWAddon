@@ -1274,6 +1274,39 @@ local function buildBarPage()
         controls[#controls + 1] = c
         if hideable ~= false then onlyWhenOn[#onlyWhenOn + 1] = c end
     end
+    -- Label on the left, control on the right, both on one line.
+    --
+    -- The control starts at a FIXED COLUMN rather than just after its own label,
+    -- so the rows line up down the page instead of stepping in and out with the
+    -- length of each word. The row is what gets placed and what gets hidden; the
+    -- control rides inside it and hands its Refresh up, because the page's
+    -- refresh walks the things it placed.
+    local LABEL_COL = 96
+    local function placeInline(text, control, h)
+        local row = CreateFrame("Frame", nil, C)
+        row:SetSize(300, 22)
+        local fs = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs:SetPoint("LEFT", row, "LEFT", 0, 0)
+        fs:SetText(text)
+        control:SetParent(row)
+        control:ClearAllPoints()
+        control:SetPoint("LEFT", row, "LEFT", LABEL_COL, 0)
+        row.Refresh = control.Refresh
+        place(row, h or 26)
+        return row
+    end
+
+    -- A group heading, for the two blocks of appearance settings below.
+    local function heading(text)
+        y = y - 6
+        local fs = C:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        fs:SetPoint("TOPLEFT", C, "TOPLEFT", 0, y)
+        fs:SetText(text)
+        y = y - 20
+        onlyWhenOn[#onlyWhenOn + 1] = fs
+        return fs
+    end
+
     local function note(text, gap)
         local fs = C:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         fs:SetPoint("TOPLEFT", C, "TOPLEFT", 6, y)
@@ -1323,45 +1356,31 @@ local function buildBarPage()
         function() return NS.db.iconBarPerRow or 6 end,
         function(v) NS.db.iconBarPerRow = v; NS.IconBar.Layout() end, "%.0f"), 44)
 
-    local growLbl = C:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    growLbl:SetPoint("TOPLEFT", C, "TOPLEFT", 0, y)
-    growLbl:SetText("Grows")
-    y = y - 18
-    onlyWhenOn[#onlyWhenOn + 1] = growLbl
-    place(makeDropdown(C, 140, {
+    placeInline("Grows", makeDropdown(C, 140, {
         { value = "LEFT",  label = "Left" },
         { value = "RIGHT", label = "Right" },
         { value = "DOWN",  label = "Down" },
         { value = "UP",    label = "Up" },
     },
         function() return NS.db.iconBarGrow or "LEFT" end,
-        function(v) NS.db.iconBarGrow = v; NS.IconBar.Layout() end), 30)
+        function(v) NS.db.iconBarGrow = v; NS.IconBar.Layout() end), 28)
 
     -- ---- how it looks ---------------------------------------------------
     -- All of this writes through and repaints on the spot. ApplySkin is a colour,
     -- an alpha and a texture path on frames we own, so it is safe in combat and
     -- safe to call on every movement of the colour wheel.
-    y = y - 6
-    local lookLbl = C:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    lookLbl:SetPoint("TOPLEFT", C, "TOPLEFT", 0, y)
-    lookLbl:SetText("Panel")
-    y = y - 20
-    onlyWhenOn[#onlyWhenOn + 1] = lookLbl
+    --
+    -- A swatch carries no label of its own, so every one of them rides in a row
+    -- with one -- which is also what lines them up with the two dropdowns.
+    local function swatchRow(label, key)
+        return placeInline(label, makeColorSwatch(C,
+            function() return NS.db[key] or NS.defaults[key] end,
+            function(r, g, b) NS.db[key] = { r, g, b } end,
+            function() NS.IconBar.ApplySkin() end), 24)
+    end
 
-    -- The swatch carries no label of its own, so it travels in a row with one.
-    local colorRow = CreateFrame("Frame", nil, C)
-    colorRow:SetSize(300, 18)
-    local sw = makeColorSwatch(colorRow,
-        function() return NS.db.iconBarColor or NS.defaults.iconBarColor end,
-        function(r, g, b) NS.db.iconBarColor = { r, g, b } end,
-        function() NS.IconBar.ApplySkin() end)
-    sw:SetPoint("LEFT", colorRow, "LEFT", 4, 0)
-    local swLbl = colorRow:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    swLbl:SetPoint("LEFT", sw, "RIGHT", 8, 0)
-    swLbl:SetText("Color")
-    colorRow.Refresh = sw.Refresh
-    place(colorRow, 24)
-
+    heading("Panel")
+    swatchRow("Color", "iconBarColor")
     place(makeSlider(C, "Opacity", 0, 100, 5,
         function() return math.floor((NS.db.iconBarAlpha or 0.94) * 100 + 0.5) end,
         function(v) NS.db.iconBarAlpha = v / 100; NS.IconBar.ApplySkin() end, "%.0f%%"), 44)
@@ -1371,19 +1390,16 @@ local function buildBarPage()
         function(v) NS.db.iconBarBorder = v; NS.IconBar.ApplySkin() end)
     place(borderCheck)
 
-    local iconLbl = C:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    iconLbl:SetPoint("TOPLEFT", C, "TOPLEFT", 0, y)
-    iconLbl:SetText("Icon")
-    y = y - 18
-    onlyWhenOn[#onlyWhenOn + 1] = iconLbl
-
+    heading("Icon")
     local iconOpts = {}
     for _, e in ipairs(NS.IconBarIcons) do
         iconOpts[#iconOpts + 1] = { value = e.key, label = e.label }
     end
-    place(makeDropdown(C, 140, iconOpts,
+    placeInline("Shape", makeDropdown(C, 140, iconOpts,
         function() return NS.db.iconBarIcon or "eye" end,
-        function(v) NS.db.iconBarIcon = v; NS.IconBar.ApplySkin() end), 30)
+        function(v) NS.db.iconBarIcon = v; NS.IconBar.ApplySkin() end), 28)
+    swatchRow("Color", "iconBarIconColor")
+    swatchRow("Background", "iconBarIconBg")
 
     local resetBtn = CreateFrame("Button", nil, C, "UIPanelButtonTemplate")
     resetBtn:SetSize(170, 22)

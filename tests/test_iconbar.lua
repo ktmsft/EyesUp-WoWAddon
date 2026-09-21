@@ -215,8 +215,13 @@ local _, panelF, toggleF = barParts()
 
 local function near(a, b) return math.abs((a or -1) - b) < 0.0001 end
 
+-- Channel i of a colour a widget may never have been given. Reading it straight
+-- would index a nil and take the rest of the suite down with it, so an absent
+-- colour answers with a value that simply never matches.
+local function chan(c, i) return (type(c) == "table" and c[i]) or -1 end
+
 Bar.ApplySkin()
-ok(near(panelF:GetBackdropColor()[4], NS.defaults.iconBarAlpha),
+ok(near(chan(panelF:GetBackdropColor(), 4), NS.defaults.iconBarAlpha),
    "the default opacity is the one the bar shipped with")
 ok(panelF:GetBackdrop().edgeFile ~= nil, "and the border is on by default")
 
@@ -266,6 +271,45 @@ Bar.ApplySkin()
 ok(toggleF.icon:GetTexture() == NS.IconBarIcons[1].file, "an unknown mark falls back to the eye")
 
 NS.db.iconBarIcon = "eye"
+Bar.ApplySkin()
+
+
+-- ===========================================================================
+section("the mark and the tile behind it are coloured separately")
+-- ===========================================================================
+-- Two textures, not one picture. Art with the colours baked in could only ever be
+-- multiplied darker, so the shipped marks are white on transparent and the tile
+-- underneath is a flat fill.
+ok(toggleF.bg ~= toggleF.icon, "the tile is its own texture")
+
+NS.db.iconBarIconColor = nil
+NS.db.iconBarIconBg = nil
+Bar.ApplySkin()
+local d = NS.defaults
+ok(near(chan(toggleF.icon:GetVertexColor(), 1), d.iconBarIconColor[1]),
+   "the mark defaults to the gold the art used to have baked in")
+ok(near(chan(toggleF.bg:GetColorTexture(), 1), d.iconBarIconBg[1]),
+   "and the tile to the near-black")
+ok(near(chan(toggleF.bg:GetColorTexture(), 4), 1), "the tile is opaque")
+
+NS.db.iconBarIconColor = { 0.2, 0.4, 0.9 }
+NS.db.iconBarIconBg = { 0.9, 0.9, 0.9 }
+Bar.ApplySkin()
+local t = toggleF.icon:GetVertexColor()
+ok(near(chan(t, 1), 0.2) and near(chan(t, 2), 0.4) and near(chan(t, 3), 0.9),
+   "the mark takes its own colour")
+ok(near(chan(toggleF.hl:GetVertexColor(), 3), 0.9), "and so does the highlight, so hover brightens it")
+ok(near(chan(toggleF.bg:GetColorTexture(), 1), 0.9), "the tile takes its own colour")
+
+-- Independence is the point of the whole exercise: a panel colour must not drag
+-- the mark or its tile along with it.
+NS.db.iconBarColor = { 0.1, 0.1, 0.1 }
+Bar.ApplySkin()
+ok(near(chan(toggleF.icon:GetVertexColor(), 3), 0.9), "the panel colour leaves the mark alone")
+ok(near(chan(toggleF.bg:GetColorTexture(), 1), 0.9), "and leaves the tile alone")
+
+NS.db.iconBarIconColor = nil
+NS.db.iconBarIconBg = nil
 Bar.ApplySkin()
 
 

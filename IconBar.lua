@@ -392,7 +392,10 @@ function Bar.Layout()
     panel:SetPoint("TOPLEFT", root, "CENTER", minX - half - PAD, maxY + half + PAD)
     panel:SetPoint("BOTTOMRIGHT", root, "CENTER", maxX + half + PAD, minY - half - PAD)
     panel:SetShown(db.iconBarOpen ~= false and slot > 0)
-    toggle.icon:SetAlpha(panel:IsShown() and 1 or 0.75)
+    -- Folded away, the toggle sits back a little. THE WHOLE BUTTON, not just the
+    -- mark: the mark and the tile under it are separate textures now, and dimming
+    -- one of them leaves a full-strength tile with a faded mark on it.
+    toggle:SetAlpha(panel:IsShown() and 1 or 0.75)
 end
 
 -- How many buttons the bar is carrying, for the settings page.
@@ -485,6 +488,13 @@ local function build()
     toggle = CreateFrame("Button", nil, root)
     toggle:SetAllPoints(root)
     toggle:SetFrameLevel(root:GetFrameLevel() + 10)
+    -- TWO LAYERS, not one picture. The art is white on transparent, so the tile
+    -- behind it is a flat colour of its own and the mark is tinted over it. That
+    -- is the whole reason the settings page can offer a colour for each.
+    local bg = toggle:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(toggle)
+    toggle.bg = bg
+
     local icon = toggle:CreateTexture(nil, "ARTWORK")
     icon:SetAllPoints(toggle)
     toggle.icon = icon
@@ -558,8 +568,17 @@ function Bar.ApplySkin()
     if panel.bg then panel.bg:SetColorTexture(c[1], c[2], c[3], a) end
 
     local art = NS.IconBarArt(db.iconBarIcon)
+    local ic = db.iconBarIconColor or NS.defaults.iconBarIconColor
+    local ib = db.iconBarIconBg or NS.defaults.iconBarIconBg
+
+    toggle.bg:SetColorTexture(ib[1], ib[2], ib[3], 1)
     toggle.icon:SetTexture(art)
+    toggle.icon:SetVertexColor(ic[1], ic[2], ic[3])
+    -- The highlight is the same mark again, added over the top on hover. Tinting
+    -- it to match means hovering brightens the mark you chose rather than washing
+    -- it towards white.
     toggle.hl:SetTexture(art)
+    toggle.hl:SetVertexColor(ic[1], ic[2], ic[3])
 end
 
 -- Does this client have a border to offer at all? The settings page asks, so the

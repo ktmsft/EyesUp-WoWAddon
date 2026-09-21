@@ -14,15 +14,30 @@
   note in Corner.lua). A shipped TGA is a thing a patch cannot rename out from
   under us, and the bar's icon is the one part of it the player is looking at.
 
-  THE EYE IS NOT DRAWN HERE. That choice keeps using textures\logo-icon.tga, the
-  addon's own mark, which make-icon.ps1 draws and the AddOns list also shows.
-  Drawing a second copy of it would be two files to keep in step for no gain.
+  WHITE MARKS ON A TRANSPARENT GROUND, and that is what makes the two colour
+  pickers on the settings page possible. The mark and the tile behind it are drawn
+  as separate textures in game -- a solid fill underneath, the mark over it with
+  SetVertexColor. Bake a gold mark onto a dark tile, as the addon thumbnail does,
+  and the two can never be told apart again: tinting that texture multiplies the
+  gold, so picking blue gives you a dark blue-brown rather than blue. White art
+  multiplies to exactly the colour chosen.
 
-  Same rules as make-icon.ps1, and for the same reasons: one flat gold mark on an
-  opaque dark ground, no gradients and no interior detail, drawn at 4x and scaled
-  down so edges average coverage instead of being anti-aliased against the
-  background. 64px rather than 128 -- this one is drawn at 20-40px on screen and
-  never larger, so the extra mip is weight with nothing on it.
+  THE EYE IS DRAWN HERE TOO, for the same reason -- textures\logo-icon.tga is the
+  addon's own thumbnail and is opaque gold on black, which cannot be recoloured.
+  That file stays where it is and keeps its job in the AddOns list; the bar wears
+  texturesar-eye.tga, the same shape, drawn to be tinted.
+
+  ALPHA COMES FROM COVERAGE, NOT FROM GDI+. Drawing white straight onto a
+  transparent bitmap and scaling that down interpolates each pixel's colour
+  towards transparent BLACK, which leaves a dark fringe around every edge. So the
+  mark is drawn white on black, opaque, and scaled down as an ordinary greyscale
+  image -- then each pixel's brightness becomes the alpha and the colour becomes
+  flat white. Same anti-aliasing, no fringe, and the result tints cleanly.
+
+  Otherwise the rules are make-icon.ps1's, for its reasons: one flat mark, no
+  gradients and no interior detail, drawn at 4x and scaled down so edges average
+  coverage. 64px rather than 128 -- this is drawn at 20-40px on screen and never
+  larger, so the extra mip is weight with nothing on it.
 
   Output is uncompressed 32-bit TGA. WoW loads no other kind reliably, and it
   reports neither failure -- the texture just draws blank.
@@ -44,10 +59,12 @@ if ($Size -band ($Size - 1)) { throw "Size must be a power of two, got $Size" }
 $SS = 4                                  # supersample factor
 $N = $Size * $SS
 
-# The same gold and the same ground as the addon's own thumbnail, so a player who
-# swaps the mark gets a different shape and not a different palette.
-$GOLD = [System.Drawing.Color]::FromArgb(255, 252, 191, 74)
-$GROUND = [System.Drawing.Color]::FromArgb(255, 12, 12, 14)
+# Drawn white on black. Neither is the colour anything ends up: white is what
+# tints cleanly, and black is only the backdrop the coverage is measured against
+# before it becomes alpha. The gold the bar wears by default lives in
+# Constants.lua as iconBarIconColor, which is the same 252/191/74.
+$GOLD = [System.Drawing.Color]::White
+$GROUND = [System.Drawing.Color]::Black
 
 function New-Pen {
 	param([double] $Width)
@@ -66,6 +83,23 @@ function Fill-Dot {
 }
 
 $draw = @{
+	# The addon's own mark, the same shape make-icon.ps1 draws for the AddOns list
+	# -- kept in step by hand, which is cheap for two Beziers and a dot, and much
+	# cheaper than teaching one script to write two kinds of file.
+	eye  = {
+		param($g)
+		$cy = 0.5 * $N
+		$x0 = 0.07 * $N; $x1 = 0.93 * $N
+		$c0 = 0.30 * $N; $c1 = 0.70 * $N
+		$path = New-Object System.Drawing.Drawing2D.GraphicsPath
+		$path.AddBezier($x0, $cy, $c0, 0.05 * $N, $c1, 0.05 * $N, $x1, $cy)
+		$path.AddBezier($x1, $cy, $c1, 0.95 * $N, $c0, 0.95 * $N, $x0, $cy)
+		$pen = New-Pen (0.085 * $N)
+		try { $g.DrawPath($pen, $path) } finally { $pen.Dispose(); $path.Dispose() }
+
+		Fill-Dot $g (0.5 * $N) $cy (0.145 * $N)
+	}
+
 	# A map pin: the round head, the taper down to a point, and the hole. Drawn as
 	# an outline rather than a solid teardrop -- a solid one is a gold blob at the
 	# size this is actually seen at, and the hole is what makes it read as a pin
@@ -163,8 +197,42 @@ foreach ($name in ($draw.Keys | Sort-Object)) {
 		$gs.DrawImage($big, 0, 0, $Size, $Size)
 	} finally { $gs.Dispose(); $big.Dispose() }
 
+	# Brightness becomes alpha, colour becomes flat white. See the header: doing
+	# this here rather than drawing onto transparency is what keeps the edges clean.
+	$rect = New-Object System.Drawing.Rectangle(0, 0, $Size, $Size)
+	$bits = $small.LockBits($rect, [System.Drawing.Imaging.ImageLockMode]::ReadWrite,
+		[System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+	$px = New-Object byte[] ($bits.Stride * $Size)
+	[System.Runtime.InteropServices.Marshal]::Copy($bits.Scan0, $px, 0, $px.Length)
+	for ($i = 0; $i -lt $px.Length; $i += 4) {
+		# BGRA in memory. The three channels are equal here, so any one of them is
+		# the coverage; take green and stop pretending it matters which.
+		$px[$i + 3] = $px[$i + 1]
+		$px[$i] = 255; $px[$i + 1] = 255; $px[$i + 2] = 255
+	}
+	[System.Runtime.InteropServices.Marshal]::Copy($px, 0, $bits.Scan0, $px.Length)
+	$small.UnlockBits($bits)
+
+	# THE PREVIEW IS COMPOSITED, THE TGA IS NOT. White on transparent is the right
+	# thing to ship and the wrong thing to look at -- it opens as an empty square
+	# in anything with a pale background. So the preview shows what the bar will
+	# actually draw: the mark in its default gold over its default tile.
 	$png = Join-Path $PreviewDir "bar-$name.png"
-	$small.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
+	$shot = New-Object System.Drawing.Bitmap($Size, $Size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+	$gp = [System.Drawing.Graphics]::FromImage($shot)
+	try {
+		$gp.Clear([System.Drawing.Color]::FromArgb(255, 12, 12, 14))    # iconBarIconBg
+		$tint = New-Object System.Drawing.Imaging.ColorMatrix
+		$tint.Matrix00 = 252 / 255; $tint.Matrix11 = 191 / 255; $tint.Matrix22 = 74 / 255
+		$attr = New-Object System.Drawing.Imaging.ImageAttributes
+		$attr.SetColorMatrix($tint)
+		$box = New-Object System.Drawing.Rectangle(0, 0, $Size, $Size)
+		$gp.DrawImage($small, $box, 0, 0, $Size, $Size,
+			[System.Drawing.GraphicsUnit]::Pixel, $attr)
+		$attr.Dispose()
+	} finally { $gp.Dispose() }
+	$shot.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
+	$shot.Dispose()
 	"preview  $png"
 
 	if ($Ship) {

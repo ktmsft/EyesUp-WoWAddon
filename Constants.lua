@@ -187,11 +187,16 @@ NS.CustomGlyph = {
 -- the corner sat unframed until it got its own RING.tga. A shipped TGA cannot be
 -- renamed out from under us by a patch.
 --
--- The eye is the addon's own mark, textures\logo-icon.tga, which the AddOns list
--- also shows -- shared on purpose, not duplicated. The rest come from
--- tools\make-bar-icons.ps1. Order is the order the dropdown lists them.
+-- ALL OF THEM ARE WHITE ON TRANSPARENT, which is what lets the settings page
+-- offer a colour for the mark and another for the tile behind it. The bar draws
+-- them as two textures and tints the top one; art with its colours baked in could
+-- only ever be multiplied darker. textures\logo-icon.tga -- gold on black -- is
+-- therefore NOT one of these: it stays the addon's thumbnail in the AddOns list,
+-- and the bar wears bar-eye, the same shape drawn to be tinted.
+--
+-- All four come from tools\make-bar-icons.ps1. Order is the dropdown's order.
 NS.IconBarIcons = {
-    { key = "eye",  label = "The eye",   file = NS.CustomGlyphDir .. "logo-icon" },
+    { key = "eye",  label = "The eye",   file = NS.CustomGlyphDir .. "bar-eye" },
     { key = "pin",  label = "Map pin",   file = NS.CustomGlyphDir .. "bar-pin" },
     { key = "ring", label = "Minimap",   file = NS.CustomGlyphDir .. "bar-ring" },
     { key = "dots", label = "Three dots", file = NS.CustomGlyphDir .. "bar-dots" },
@@ -859,6 +864,12 @@ NS.defaults = {
     iconBarAlpha     = 0.94,
     iconBarBorder    = true,      -- the tooltip edge around the panel
     iconBarIcon      = "eye",     -- which mark the toggle wears; see NS.IconBarIcons
+
+    -- The toggle is two layers: a solid tile, and the mark tinted over it. These
+    -- two defaults are the gold and the near-black the art used to have baked in,
+    -- so a bar that has never been recoloured looks exactly as it always did.
+    iconBarIconColor = { 0.988, 0.749, 0.290 },
+    iconBarIconBg    = { 0.047, 0.047, 0.055 },
 
     -- The compass ring.
     --
