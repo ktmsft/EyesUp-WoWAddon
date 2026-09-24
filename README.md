@@ -53,7 +53,8 @@ herbs are; it's showing the tracking WoW already draws, just not in the corner.
   anywhere, and set the button size, how many sit in a row, and which way it grows.
   The panel behind them takes whatever colour and opacity you want, with or without
   a border. The icon can wear a map pin, a minimap or three dots instead of the eye,
-  and the mark and the tile behind it take their own colours.
+  and the mark and the tile behind it take their own colours. The tile fades with
+  the panel's opacity.
   Buttons keep their own look — nothing is reskinned — and turning it off puts every
   one back where it was. Blizzard's own buttons and your map pins are left alone.
   `/eu bar why` says what the bar can see and what it did with each button.

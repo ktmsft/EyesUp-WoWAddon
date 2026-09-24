@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.6.1 — 2026-09-23
 
+- The tile behind the button bar's icon follows the bar's opacity.
 - Fixed: the corner map was blank in some zones, Ardenweald among them.
 
 ## 1.6.0 — 2026-09-20
