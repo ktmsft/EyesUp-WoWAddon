@@ -571,7 +571,9 @@ function Bar.ApplySkin()
     local ic = db.iconBarIconColor or NS.defaults.iconBarIconColor
     local ib = db.iconBarIconBg or NS.defaults.iconBarIconBg
 
-    toggle.bg:SetColorTexture(ib[1], ib[2], ib[3], 1)
+    -- The tile fades with the panel, so a see-through bar doesn't keep one solid
+    -- square on it. The mark itself stays at full strength: it's the handle.
+    toggle.bg:SetColorTexture(ib[1], ib[2], ib[3], a)
     toggle.icon:SetTexture(art)
     toggle.icon:SetVertexColor(ic[1], ic[2], ic[3])
     -- The highlight is the same mark again, added over the top on hover. Tinting

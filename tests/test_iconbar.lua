@@ -290,7 +290,9 @@ ok(near(chan(toggleF.icon:GetVertexColor(), 1), d.iconBarIconColor[1]),
    "the mark defaults to the gold the art used to have baked in")
 ok(near(chan(toggleF.bg:GetColorTexture(), 1), d.iconBarIconBg[1]),
    "and the tile to the near-black")
-ok(near(chan(toggleF.bg:GetColorTexture(), 4), 1), "the tile is opaque")
+ok(near(chan(toggleF.bg:GetColorTexture(), 4), NS.db.iconBarAlpha or d.iconBarAlpha),
+   "the tile fades with the panel")
+ok(toggleF.icon:GetAlpha() == 1, "and the mark does not")
 
 NS.db.iconBarIconColor = { 0.2, 0.4, 0.9 }
 NS.db.iconBarIconBg = { 0.9, 0.9, 0.9 }
