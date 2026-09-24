@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: the corner map was blank in some zones, Ardenweald among them.
+
 ## 1.6.0 — 2026-09-20
 
 - **Colour the button bar.** Under *Minimap buttons*, set the panel's colour and

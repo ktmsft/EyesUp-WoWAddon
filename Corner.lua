@@ -49,6 +49,7 @@ local frame                     -- BattlefieldMapFrame, once we've woken it up
 local active = false
 local saved = nil
 local lastMapID = nil
+local lastArtID = nil
 local follower
 local marker                    -- "you are here" -- see below, we draw it ourselves
 local MARKER_SIZE = 16
@@ -382,6 +383,35 @@ end
 local REASSERT = 0.25
 local pinnedX, pinnedY, pinnedScale, pinnedMap, pinnedAt = nil, nil, nil, nil, 0
 
+-- ---------------------------------------------------------------------------
+-- THE MAP YOU'RE ON IS NOT ALWAYS A MAP YOU CAN DRAW.
+--
+-- GetBestMapForUnit answers "where is the player", and some of its answers have no
+-- art: sub-zones, phased copies and story versions of a zone that the client uses
+-- for position but never paints. Hand one of those to the canvas and it indexes
+-- layers[1] of an empty list, the error lands in our pcall, and the corner sits
+-- blank for the whole zone. Ardenweald did exactly that.
+--
+-- Blizzard's own windows never see those ids. MapUtil.GetDisplayableMapForPlayer
+-- walks up the parents to the first map that has art, and we do the same. The
+-- answer never changes for a given map, so it's worked out once and remembered --
+-- follow() runs every frame.
+-- ---------------------------------------------------------------------------
+local drawable = {}
+
+local function drawableMap(mapID)
+    local hit = drawable[mapID]
+    if hit ~= nil then return hit or nil end
+    local id, found = mapID, nil
+    while id and id ~= 0 do
+        if C_Map.MapHasArt(id) then found = id break end
+        local info = C_Map.GetMapInfo(id)
+        id = info and info.parentMapID
+    end
+    drawable[mapID] = found or false
+    return found
+end
+
 local function follow()
     if not (active and frame) then return end
 
@@ -397,12 +427,16 @@ local function follow()
 
     local mapID = C_Map.GetBestMapForUnit("player")
     if not mapID then return end
+    mapID = drawableMap(mapID)
+    if not mapID then return end
 
-    if mapID ~= lastMapID then
+    -- The art can change under the same map id -- a zone's phased versions share
+    -- one -- and the canvas only redraws when one of the two moves.
+    local artID = C_Map.GetMapArtID and C_Map.GetMapArtID(mapID)
+    if mapID ~= lastMapID or artID ~= lastArtID then
         pcall(frame.SetMapID, frame, mapID)
-        lastMapID = mapID
+        lastMapID, lastArtID = mapID, artID
         pinnedMap = nil                 -- a fresh map is always pinned at once
-
     end
 
     local pos = C_Map.GetPlayerMapPosition(mapID, "player")
