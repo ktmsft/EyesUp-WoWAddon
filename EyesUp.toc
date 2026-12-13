@@ -1,8 +1,8 @@
-## Interface: 120007, 120100
+## Interface: 120007, 120100, 120107
 ## Title: Eyes Up
 ## Notes: Watch the world, not the minimap. A quiet cue when something worth stopping for is near.
 ## Author: KTM (abitofmoss)
-## Version: 1.6.1
+## Version: 1.6.2
 ## SavedVariablesPerCharacter: EyesUpDB
 ## SavedVariables: EyesUpAccountDB
 ## IconTexture: Interface\AddOns\EyesUp\textures\logo-icon
