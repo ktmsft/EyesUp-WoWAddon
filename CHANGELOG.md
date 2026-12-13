@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.2 — 2026-12-13
+
+- Updated for patch 12.1.7.
+
 ## 1.6.1 — 2026-09-23
 
 - The tile behind the button bar's icon follows the bar's opacity.
